@@ -12,7 +12,7 @@ const routeLoaders: Array<{ match: (path: string) => boolean; load: RouteLoader 
   { match: (p) => p.startsWith('/equipamentos/'), load: () => import('../pages/EquipmentDetailPage') },
   { match: (p) => p === '/agendamento', load: () => import('../pages/SchedulingPage') },
   { match: (p) => p === '/como-funciona', load: () => import('../pages/HowItWorksPage') },
-  { match: (p) => p === '/portfolio', load: () => import('../pages/PortfolioPage') },
+  { match: (p) => p === '/portfolio' || p === '/galeria', load: () => import('../pages/PortfolioPage') },
   { match: (p) => p === '/resultados', load: () => import('../pages/ResultsPage') },
   { match: (p) => p === '/blog' || p.startsWith('/blog/'), load: () => import('../pages/BlogPage') },
   { match: (p) => p === '/contactos', load: () => import('../pages/ContactPage') },

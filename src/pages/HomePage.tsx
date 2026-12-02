@@ -482,9 +482,12 @@ export function HomePage() {
               Exemplos técnicos sem exposição de dados pessoais ou identificadores privados de clientes.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-sm font-semibold">
+          <div className="flex flex-wrap items-center gap-4 text-sm font-semibold">
             <Link to="/portfolio" className="text-[#123E68] hover:underline">
               Ver portfólio
+            </Link>
+            <Link to="/portfolio?aba=videos" className="text-[#123E68] hover:underline">
+              Vídeos & YouTube
             </Link>
             <Link to="/resultados" className="text-[#123E68] hover:underline">
               Ver resultados

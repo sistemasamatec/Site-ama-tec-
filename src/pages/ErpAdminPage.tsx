@@ -22,6 +22,9 @@ import {
   ImagePlus,
   RotateCcw,
   Download,
+  Video,
+  Youtube,
+  Share2,
 } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { ImagePickerField, type GalleryImageOption } from '../components/ImagePickerField';
@@ -35,17 +38,27 @@ import { useAppContext } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import { signInWithGoogle, signOutUser } from '../lib/firebase';
 import { EQUIPMENT_CATALOG } from '../data/catalog';
-import { isSafeImageUrl, parseEquipmentImagesMap, uploadAdminImageFile } from '../lib/mediaHelpers';
+import {
+  extractYouTubeVideoId,
+  getYouTubeThumbnailUrl,
+  getYouTubeWatchUrl,
+  isSafeImageUrl,
+  parseEquipmentImagesMap,
+  safeExternalHref,
+  uploadAdminImageFile,
+} from '../lib/mediaHelpers';
 import {
   convertRequestToWorkOrder,
   deleteAdminUser,
   deleteBlogPostAdmin,
   deletePortfolioItemAdmin,
   deleteServiceRequestAdmin,
+  deleteVideoGalleryItemAdmin,
   saveAdminUser,
   saveBlogPostAdmin,
   savePortfolioItemAdmin,
   saveSiteSettingsAdmin,
+  saveVideoGalleryItemAdmin,
   subscribeAdminsList,
   subscribeAllClientsAdmin,
   subscribeAllRequestsAdmin,
@@ -53,12 +66,15 @@ import {
   subscribeAuditLogsAdmin,
   subscribePublicBlog,
   subscribePublicPortfolio,
+  subscribePublicVideoGallery,
   syncPendingIntakeToFirestore,
   toggleBlogPublishAdmin,
   togglePortfolioPublishAdmin,
+  toggleVideoPublishAdmin,
   updateBlogPostAdmin,
   updatePortfolioItemAdmin,
   updateServiceRequestAdmin,
+  updateVideoGalleryItemAdmin,
   updateWorkOrderAdmin,
 } from '../lib/erpService';
 import {
@@ -66,6 +82,8 @@ import {
   DEFAULT_BLOG_POSTS,
   DEFAULT_PORTFOLIO_ITEMS,
   DEFAULT_SITE_SETTINGS,
+  VIDEO_CATEGORIES,
+  VIDEO_SOCIAL_PLATFORMS,
 } from '../data/defaultContent';
 import type {
   AdminUserRecord,
@@ -81,6 +99,8 @@ import type {
   ServerMetricsSnapshot,
   ServiceRequestRecord,
   SiteSettingsRecord,
+  VideoGalleryItemRecord,
+  VideoSocialPlatform,
   WorkOrderRecord,
   WorkOrderStatus,
 } from '../types/erp';
@@ -104,7 +124,15 @@ const OS_STATUSES: WorkOrderStatus[] = [
   'Cancelado',
 ];
 
-type AdminTab = 'requests' | 'orders' | 'clients' | 'content' | 'site_control' | 'brand_logo' | 'metrics_team';
+type AdminTab =
+  | 'requests'
+  | 'orders'
+  | 'clients'
+  | 'content'
+  | 'youtube_videos'
+  | 'site_control'
+  | 'brand_logo'
+  | 'metrics_team';
 
 export function ErpAdminPage() {
   const { user, authReady, isAdmin, settings } = useAppContext();
@@ -132,6 +160,7 @@ export function ErpAdminPage() {
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [portfolioItems, setPortfolioItems] = useState<PortfolioItemRecord[]>([]);
   const [blogPosts, setBlogPosts] = useState<BlogPostRecord[]>([]);
+  const [videoItems, setVideoItems] = useState<VideoGalleryItemRecord[]>([]);
   const [pendingIntake, setPendingIntake] = useState<PendingServerIntake[]>([]);
   const [contactMessages, setContactMessages] = useState<ContactMessageRecord[]>([]);
   const [metrics, setMetrics] = useState<ServerMetricsSnapshot | null>(null);
@@ -166,6 +195,17 @@ export function ErpAdminPage() {
   const [blogImageUrl, setBlogImageUrl] = useState('/src/assets/images/about_amatec_workshop_1796190589840.jpg');
   const [editingPost, setEditingPost] = useState<BlogPostRecord | null>(null);
   const [inlineImgUploading, setInlineImgUploading] = useState(false);
+
+  // YouTube Video Gallery form
+  const [vidTitle, setVidTitle] = useState('');
+  const [vidUrl, setVidUrl] = useState('');
+  const [vidCategory, setVidCategory] = useState<string>(VIDEO_CATEGORIES[0]);
+  const [vidPlatform, setVidPlatform] = useState<VideoSocialPlatform>('YouTube');
+  const [vidDate, setVidDate] = useState(() => new Date().toISOString().slice(0, 7));
+  const [vidDescription, setVidDescription] = useState('');
+  const [editingVideo, setEditingVideo] = useState<VideoGalleryItemRecord | null>(null);
+  const [vidError, setVidError] = useState<string | null>(null);
+  const [savingVideo, setSavingVideo] = useState(false);
 
   // Media gallery & equipment image override
   const [uploadedFiles, setUploadedFiles] = useState<{ filename: string; url: string; size: number }[]>([]);
@@ -260,6 +300,7 @@ export function ErpAdminPage() {
       setClientsLoaded(true);
     });
     const u7 = subscribeAdminsList(setAdminsList);
+    const u8 = subscribePublicVideoGallery(setVideoItems, true);
     void loadServerData();
     return () => {
       u1();
@@ -269,6 +310,7 @@ export function ErpAdminPage() {
       u5();
       u6();
       u7();
+      u8();
     };
   }, [authReady, user, isAdmin, loadServerData]);
 
@@ -836,6 +878,70 @@ export function ErpAdminPage() {
     setFeedback('Logotipo removido. O site voltou a exibir a marca em texto padrão (Ama Tec).');
   };
 
+  const handleSaveYoutubeChannels = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveSiteSettingsAdmin(cfg);
+    setFeedback('Canal oficial do YouTube e redes sociais guardados e sincronizados em todo o site.');
+  };
+
+  const handleSaveVideoItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVidError(null);
+    const detectedId = extractYouTubeVideoId(vidUrl);
+    if (!detectedId) {
+      setVidError('Link do YouTube inválido. Cole um URL completo como https://www.youtube.com/watch?v=... ou https://youtu.be/...');
+      return;
+    }
+    setSavingVideo(true);
+    try {
+      await saveVideoGalleryItemAdmin({
+        title: vidTitle,
+        youtubeUrl: vidUrl,
+        category: vidCategory,
+        socialPlatform: vidPlatform,
+        description: vidDescription,
+        publishedDate: vidDate,
+        published: true,
+      });
+      setVidTitle('');
+      setVidUrl('');
+      setVidDescription('');
+      setFeedback('Vídeo do YouTube adicionado à Galeria de Vídeos.');
+    } catch (err) {
+      setVidError(err instanceof Error ? err.message : 'Erro ao publicar vídeo.');
+    } finally {
+      setSavingVideo(false);
+    }
+  };
+
+  const handleSaveEditingVideo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingVideo?.id) return;
+    setVidError(null);
+    const detectedId = extractYouTubeVideoId(editingVideo.youtubeUrl);
+    if (!detectedId) {
+      setVidError('O link do YouTube editado não é válido.');
+      return;
+    }
+    setSavingVideo(true);
+    try {
+      await updateVideoGalleryItemAdmin(editingVideo.id, {
+        title: editingVideo.title,
+        youtubeUrl: editingVideo.youtubeUrl,
+        category: editingVideo.category,
+        socialPlatform: editingVideo.socialPlatform,
+        description: editingVideo.description,
+        publishedDate: editingVideo.publishedDate,
+      });
+      setEditingVideo(null);
+      setFeedback('Vídeo actualizado com sucesso na Galeria.');
+    } catch (err) {
+      setVidError(err instanceof Error ? err.message : 'Erro ao actualizar vídeo.');
+    } finally {
+      setSavingVideo(false);
+    }
+  };
+
   const handleApplyEquipmentImage = async (reset = false) => {
     const nextMap = { ...equipmentImagesMap };
     if (reset) {
@@ -1108,6 +1214,7 @@ export function ErpAdminPage() {
             { id: 'orders' as const, label: `Ordens de Serviço (${workOrders.length})` },
             { id: 'clients' as const, label: `Clientes (${clients.length}) & Mensagens (${contactMessages.length})` },
             { id: 'content' as const, label: 'Blog & Portfólio' },
+            { id: 'youtube_videos' as const, label: `YouTube & Vídeos (${videoItems.length})` },
             { id: 'site_control' as const, label: 'Imagens, Textos & Contactos' },
             { id: 'brand_logo' as const, label: 'Logotipo da Empresa' },
             { id: 'metrics_team' as const, label: 'Métricas, Auditoria & Equipa' },
@@ -1116,7 +1223,7 @@ export function ErpAdminPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                 tab === t.id ? 'bg-[#0B1F3A] text-white' : 'text-slate-600 hover:text-[#0B1F3A]'
               }`}
             >
@@ -2165,6 +2272,16 @@ export function ErpAdminPage() {
                   />
                 </div>
                 <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">YouTube oficial (URL do Canal)</label>
+                  <input
+                    type="url"
+                    value={cfg.youtubeUrl || ''}
+                    onChange={(e) => setCfg({ ...cfg, youtubeUrl: e.target.value })}
+                    placeholder="https://www.youtube.com/@amatec..."
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Facebook oficial (URL)</label>
                   <input
                     type="url"
@@ -2325,6 +2442,384 @@ export function ErpAdminPage() {
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'youtube_videos' && user && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <form
+                onSubmit={handleSaveYoutubeChannels}
+                className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-[#0B1F3A] flex items-center gap-2">
+                      <Youtube className="w-5 h-5 text-red-600" />
+                      Canal YouTube & Redes Sociais
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Configure o link oficial do YouTube e as redes sociais ligadas à Galeria de Vídeos, Rodapé e Página de Contactos.
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Canal Oficial do YouTube (URL)
+                  </label>
+                  <input
+                    type="url"
+                    value={cfg.youtubeUrl || ''}
+                    onChange={(e) => setCfg({ ...cfg, youtubeUrl: e.target.value })}
+                    placeholder="https://www.youtube.com/@amatec"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                  />
+                  {cfg.youtubeUrl && (
+                    <p className="text-[11px] mt-1 text-slate-600">
+                      {safeExternalHref(cfg.youtubeUrl) ? (
+                        <a
+                          href={safeExternalHref(cfg.youtubeUrl)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#123E68] underline inline-flex items-center gap-1"
+                        >
+                          Testar link do canal
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-red-700">Insira um endereço HTTPS válido (ex: https://www.youtube.com/@...)</span>
+                      )}
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 pt-2 border-t border-slate-100">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Facebook oficial (URL)</label>
+                    <input
+                      type="url"
+                      value={cfg.facebookUrl || ''}
+                      onChange={(e) => setCfg({ ...cfg, facebookUrl: e.target.value })}
+                      placeholder="https://facebook.com/..."
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Instagram oficial (URL)</label>
+                    <input
+                      type="url"
+                      value={cfg.instagramUrl || ''}
+                      onChange={(e) => setCfg({ ...cfg, instagramUrl: e.target.value })}
+                      placeholder="https://instagram.com/..."
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">TikTok oficial (URL)</label>
+                    <input
+                      type="url"
+                      value={cfg.tiktokUrl || ''}
+                      onChange={(e) => setCfg({ ...cfg, tiktokUrl: e.target.value })}
+                      placeholder="https://tiktok.com/@..."
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">LinkedIn oficial (URL)</label>
+                    <input
+                      type="url"
+                      value={cfg.linkedinUrl || ''}
+                      onChange={(e) => setCfg({ ...cfg, linkedinUrl: e.target.value })}
+                      placeholder="https://linkedin.com/company/..."
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <button
+                    type="submit"
+                    className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"
+                  >
+                    Guardar YouTube & Redes Sociais
+                  </button>
+                  <Link
+                    to="/portfolio?aba=videos"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#123E68] hover:underline"
+                  >
+                    Ver aba Vídeos na Galeria
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </form>
+
+              <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+                <div>
+                  <h2 className="text-lg font-bold text-[#0B1F3A] flex items-center gap-2">
+                    <Video className="w-5 h-5 text-[#123E68]" />
+                    {editingVideo ? 'Editar Vídeo da Galeria' : 'Adicionar Vídeo do YouTube à Galeria'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Cole qualquer link do YouTube (watch, youtu.be ou Shorts) para publicar na aba Vídeos da Galeria pública.
+                  </p>
+                </div>
+
+                {vidError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                    {vidError}
+                  </p>
+                )}
+
+                {editingVideo ? (
+                  <form onSubmit={handleSaveEditingVideo} className="space-y-3">
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      placeholder="Título do vídeo"
+                      value={editingVideo.title}
+                      onChange={(e) => setEditingVideo({ ...editingVideo, title: e.target.value })}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                    <input
+                      type="url"
+                      required
+                      placeholder="https://www.youtube.com/watch?v=..."
+                      value={editingVideo.youtubeUrl}
+                      onChange={(e) => setEditingVideo({ ...editingVideo, youtubeUrl: e.target.value })}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select
+                        value={editingVideo.category}
+                        onChange={(e) => setEditingVideo({ ...editingVideo, category: e.target.value })}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
+                      >
+                        {VIDEO_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={editingVideo.socialPlatform}
+                        onChange={(e) =>
+                          setEditingVideo({ ...editingVideo, socialPlatform: e.target.value as VideoSocialPlatform })
+                        }
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
+                      >
+                        {VIDEO_SOCIAL_PLATFORMS.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ex: 2026-12"
+                        value={editingVideo.publishedDate}
+                        onChange={(e) => setEditingVideo({ ...editingVideo, publishedDate: e.target.value })}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 tabular-nums"
+                      />
+                    </div>
+                    <textarea
+                      rows={3}
+                      placeholder="Descrição curta do procedimento ou contexto técnico..."
+                      value={editingVideo.description || ''}
+                      onChange={(e) => setEditingVideo({ ...editingVideo, description: e.target.value })}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                    {extractYouTubeVideoId(editingVideo.youtubeUrl) && (
+                      <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#F5F8FB] border border-slate-200">
+                        <img
+                          src={getYouTubeThumbnailUrl(extractYouTubeVideoId(editingVideo.youtubeUrl)!)}
+                          alt={editingVideo.title}
+                          className="w-28 h-16 rounded-lg object-cover bg-slate-200 shrink-0"
+                        />
+                        <div className="text-[11px] text-slate-600">
+                          <p className="font-semibold text-[#0B1F3A]">Pré-visualização detectada</p>
+                          <p className="font-mono">ID YouTube: {extractYouTubeVideoId(editingVideo.youtubeUrl)}</p>
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="submit"
+                        disabled={savingVideo}
+                        className="px-4 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68] disabled:opacity-60"
+                      >
+                        {savingVideo ? 'A guardar...' : 'Guardar alterações do vídeo'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVideo(null);
+                          setVidError(null);
+                        }}
+                        className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600"
+                      >
+                        Cancelar edição
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleSaveVideoItem} className="space-y-3">
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      placeholder="Título do vídeo (ex: Diagnóstico de placa inverter em bancada)"
+                      value={vidTitle}
+                      onChange={(e) => setVidTitle(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                    <input
+                      type="url"
+                      required
+                      placeholder="Link do YouTube (https://www.youtube.com/watch?v=... ou https://youtu.be/...)"
+                      value={vidUrl}
+                      onChange={(e) => {
+                        setVidUrl(e.target.value);
+                        setVidError(null);
+                      }}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <select
+                        value={vidCategory}
+                        onChange={(e) => setVidCategory(e.target.value)}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
+                      >
+                        {VIDEO_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={vidPlatform}
+                        onChange={(e) => setVidPlatform(e.target.value as VideoSocialPlatform)}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
+                      >
+                        {VIDEO_SOCIAL_PLATFORMS.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ex: 2026-12"
+                        value={vidDate}
+                        onChange={(e) => setVidDate(e.target.value)}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 tabular-nums"
+                      />
+                    </div>
+                    <textarea
+                      rows={3}
+                      placeholder="Descrição curta do vídeo e ligação às redes sociais..."
+                      value={vidDescription}
+                      onChange={(e) => setVidDescription(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                    />
+                    {extractYouTubeVideoId(vidUrl) && (
+                      <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#F5F8FB] border border-slate-200">
+                        <img
+                          src={getYouTubeThumbnailUrl(extractYouTubeVideoId(vidUrl)!)}
+                          alt={vidTitle || 'Pré-visualização do vídeo'}
+                          className="w-28 h-16 rounded-lg object-cover bg-slate-200 shrink-0"
+                        />
+                        <div className="text-[11px] text-slate-600">
+                          <p className="font-semibold text-[#0B1F3A]">Link YouTube reconhecido</p>
+                          <p className="font-mono">ID: {extractYouTubeVideoId(vidUrl)}</p>
+                        </div>
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={savingVideo}
+                      className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68] disabled:opacity-60"
+                    >
+                      {savingVideo ? 'A publicar...' : 'Publicar vídeo na galeria'}
+                    </button>
+                  </form>
+                )}
+
+                <div className="pt-4 border-t border-slate-100 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-[#0B1F3A]">
+                      Vídeos registados na Galeria ({videoItems.length})
+                    </h3>
+                    <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                      <Share2 className="w-3 h-3" />
+                      Ligados ao YouTube & redes sociais
+                    </span>
+                  </div>
+                  {videoItems.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-200 rounded-xl">
+                      Ainda não há vídeos publicados. Cole acima o link de um vídeo do YouTube da Ama Tec para começar.
+                    </p>
+                  ) : (
+                    videoItems.map((vid) => (
+                      <div
+                        key={vid.id}
+                        className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#F5F8FB] border border-slate-200 text-xs"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={getYouTubeThumbnailUrl(vid.youtubeId)}
+                            alt={vid.title}
+                            className="w-20 h-12 rounded-lg object-cover bg-slate-200 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#0B1F3A] truncate">{vid.title}</p>
+                            <p className="text-slate-500 truncate">
+                              {vid.category} · {vid.socialPlatform} · {vid.publishedDate} ·{' '}
+                              {vid.published ? 'Publicado' : 'Oculto'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <a
+                            href={getYouTubeWatchUrl(vid.youtubeId)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-1.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-red-600"
+                            title="Abrir vídeo no YouTube"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingVideo(vid);
+                              setVidError(null);
+                            }}
+                            className="p-1.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-[#123E68]"
+                            title="Editar vídeo"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => vid.id && void toggleVideoPublishAdmin(vid.id, !vid.published)}
+                            className="p-1.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-[#0B1F3A]"
+                            title={vid.published ? 'Ocultar vídeo' : 'Publicar vídeo'}
+                          >
+                            {vid.published ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => vid.id && void deleteVideoGalleryItemAdmin(vid.id)}
+                            className="p-1.5 rounded border border-slate-200 bg-white text-red-700"
+                            title="Eliminar vídeo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         )}

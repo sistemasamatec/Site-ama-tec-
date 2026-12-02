@@ -260,7 +260,7 @@ service cloud.firestore {
           'heroBadge', 'heroTitle', 'heroSubtitle', 'ctaTitle', 'ctaSubtitle',
           'heroImageUrl', 'aboutImageUrl', 'catDomesticImageUrl', 'catIndustrialImageUrl',
           'catElectronicsImageUrl', 'equipmentImagesJson', 'logoUrl', 'logoFooterUrl',
-          'facebookUrl', 'instagramUrl', 'tiktokUrl', 'linkedinUrl', 'updatedAt'
+          'youtubeUrl', 'facebookUrl', 'instagramUrl', 'tiktokUrl', 'linkedinUrl', 'updatedAt'
         ]) &&
         data.businessHoursWeekdays is string && data.businessHoursWeekdays.size() <= 100 &&
         data.businessHoursSaturday is string && data.businessHoursSaturday.size() <= 100 &&
@@ -283,10 +283,34 @@ service cloud.firestore {
         isValidOptionalString(data, 'equipmentImagesJson', 16000) &&
         isValidOptionalString(data, 'logoUrl', 400) &&
         isValidOptionalString(data, 'logoFooterUrl', 400) &&
+        isValidOptionalString(data, 'youtubeUrl', 300) &&
         isValidOptionalString(data, 'facebookUrl', 300) &&
         isValidOptionalString(data, 'instagramUrl', 300) &&
         isValidOptionalString(data, 'tiktokUrl', 300) &&
         isValidOptionalString(data, 'linkedinUrl', 300) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVideoGalleryItem(data) {
+      return data.keys().hasAll([
+          'title', 'youtubeUrl', 'youtubeId', 'category',
+          'socialPlatform', 'publishedDate', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'youtubeUrl', 'youtubeId', 'category',
+          'socialPlatform', 'description', 'publishedDate',
+          'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.youtubeUrl is string && data.youtubeUrl.size() >= 10 && data.youtubeUrl.size() <= 300 &&
+        data.youtubeId is string && data.youtubeId.size() >= 6 && data.youtubeId.size() <= 32 &&
+        data.youtubeId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.socialPlatform in ['YouTube', 'Instagram', 'TikTok', 'Facebook', 'LinkedIn'] &&
+        isValidOptionalString(data, 'description', 600) &&
+        data.publishedDate is string && data.publishedDate.size() >= 4 && data.publishedDate.size() <= 32 &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
@@ -439,6 +463,17 @@ service cloud.firestore {
       allow update: if isValidId(settingId) && isAdmin() && isValidSiteSettings(incoming()) &&
         incoming().updatedAt == request.time;
       allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // 9. Video Gallery (YouTube links & connected social channels; public when published)
+    match /video_gallery/{videoId} {
+      allow get: if isValidId(videoId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isValidId(videoId) && isAdmin() && isValidVideoGalleryItem(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(videoId) && isAdmin() && isValidVideoGalleryItem(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(videoId) && isAdmin();
     }
   }
 }

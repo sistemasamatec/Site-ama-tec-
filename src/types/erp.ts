@@ -167,6 +167,22 @@ export interface ContactMessageRecord {
   createdAtIso: string;
 }
 
+export type VideoSocialPlatform = 'YouTube' | 'Instagram' | 'TikTok' | 'Facebook' | 'LinkedIn';
+
+export interface VideoGalleryItemRecord {
+  id?: string;
+  title: string;
+  youtubeUrl: string;
+  youtubeId: string;
+  category: string;
+  socialPlatform: VideoSocialPlatform;
+  description?: string;
+  publishedDate: string;
+  published: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface SiteSettingsRecord {
   businessHoursWeekdays: string;
   businessHoursSaturday: string;
@@ -189,6 +205,7 @@ export interface SiteSettingsRecord {
   equipmentImagesJson?: string;
   logoUrl?: string;
   logoFooterUrl?: string;
+  youtubeUrl?: string;
   facebookUrl?: string;
   instagramUrl?: string;
   tiktokUrl?: string;

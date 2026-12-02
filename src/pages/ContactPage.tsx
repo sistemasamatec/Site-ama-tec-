@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Phone, Mail, MapPin, Clock, CheckCircle2, Loader2 } from 'lucide-react';
+import { Phone, Mail, MapPin, Clock, CheckCircle2, Loader2, ExternalLink } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { LocationMap } from '../components/LocationMap';
 import { AMA_TEC_INFO } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
+import { safeExternalHref } from '../lib/mediaHelpers';
 
 export function ContactPage() {
   const { settings, trackEvent } = useAppContext();
@@ -140,6 +141,38 @@ export function ContactPage() {
                 >
                   Agendar assistência
                 </Link>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 space-y-2.5">
+                <p className="text-xs font-bold text-[#0B1F3A]">YouTube, Galeria & Redes Sociais</p>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                  <Link
+                    to="/portfolio?aba=videos"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F5F8FB] border border-slate-200 text-[#0B1F3A] hover:border-[#123E68]"
+                  >
+                    Galeria de Vídeos
+                  </Link>
+                  {[
+                    { label: 'YouTube', url: safeExternalHref(settings.youtubeUrl) },
+                    { label: 'Facebook', url: safeExternalHref(settings.facebookUrl) },
+                    { label: 'Instagram', url: safeExternalHref(settings.instagramUrl) },
+                    { label: 'TikTok', url: safeExternalHref(settings.tiktokUrl) },
+                    { label: 'LinkedIn', url: safeExternalHref(settings.linkedinUrl) },
+                  ]
+                    .filter((item): item is { label: string; url: string } => Boolean(item.url))
+                    .map((item) => (
+                      <a
+                        key={item.label}
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-[#123E68] hover:bg-slate-50"
+                      >
+                        <span>{item.label}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ))}
+                </div>
               </div>
             </div>
           </div>

@@ -65,6 +65,7 @@ async function runVerification() {
     '/agendamento',
     '/como-funciona',
     '/portfolio',
+    '/galeria',
     '/resultados',
     '/blog',
     '/contactos',
@@ -73,13 +74,76 @@ async function runVerification() {
     '/erp-admin',
     '/admin',
     '/admin/login',
+    '/login-admin',
+    '/login',
   ];
   for (const route of requiredRoutes) {
     assert.ok(appSource.includes(`path="${route}"`), `Rota em falta em App.tsx: ${route}`);
   }
   console.log(`✓ Rotas verificadas: ${requiredRoutes.length} rotas declaradas em App.tsx`);
 
-  // 4. Optional live server check if dev server is running on port 3000
+  // 4. Exhaustive static link integrity check across src/
+  const srcFiles: string[] = [];
+  const walkSrc = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walkSrc(full);
+      } else if (/\.(ts|tsx)$/.test(entry.name)) {
+        srcFiles.push(full);
+      }
+    }
+  };
+  walkSrc(path.resolve(process.cwd(), 'src'));
+
+  const staticAllowedRoutes = new Set(requiredRoutes.filter((r) => !r.includes(':')));
+  let checkedStaticLinks = 0;
+
+  for (const file of srcFiles) {
+    const content = fs.readFileSync(file, 'utf-8');
+    // Check zero javascript:/vbscript: hrefs
+    assert.ok(!/href\s*=\s*["']\s*(javascript|vbscript):/i.test(content), `Href inseguro encontrado em ${file}`);
+
+    // Match static to="/..." attributes and literal { to: '/...' } route entries
+    const toMatches = [
+      ...content.matchAll(/\bto\s*=\s*["']([^"']+)["']/g),
+      ...content.matchAll(/\bto\s*:\s*["']([^"']+)["']/g),
+    ];
+    for (const m of toMatches) {
+      const rawTarget = m[1];
+      if (!rawTarget.startsWith('/')) continue;
+      const pathname = rawTarget.split('?')[0].split('#')[0] || '/';
+      checkedStaticLinks += 1;
+
+      if (pathname.startsWith('/servicos/')) {
+        const svcSlug = pathname.slice('/servicos/'.length);
+        assert.ok(svcSlugs.has(svcSlug), `Ligação de serviço inválida (${rawTarget}) em ${file}`);
+      } else if (pathname.startsWith('/equipamentos/')) {
+        const eqSlug = pathname.slice('/equipamentos/'.length);
+        assert.ok(eqSlugs.has(eqSlug), `Ligação de equipamento inválida (${rawTarget}) em ${file}`);
+      } else if (pathname.startsWith('/blog/')) {
+        assert.ok(pathname.length > '/blog/'.length, `Ligação de artigo inválida (${rawTarget}) em ${file}`);
+      } else {
+        assert.ok(
+          staticAllowedRoutes.has(pathname),
+          `Rota interna não registada em App.tsx: ${rawTarget} (em ${file})`
+        );
+      }
+    }
+  }
+  console.log(`✓ Integridade de links validada: ${checkedStaticLinks} referências internas verificadas em src/`);
+
+  // 5. YouTube parser validation
+  const { extractYouTubeVideoId, getYouTubeEmbedUrl } = await import('../src/lib/mediaHelpers.ts');
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeVideoId('javascript:alert(1)'), null);
+  assert.equal(extractYouTubeVideoId('https://evil.example.com/watch?v=dQw4w9WgXcQ'), null);
+  assert.ok(getYouTubeEmbedUrl('dQw4w9WgXcQ').startsWith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'));
+  console.log('✓ Validador de links YouTube verificado (watch, youtu.be, shorts, bloqueio XSS)');
+
+  // 6. Optional live server check if dev server is running on port 3000
   const baseUrl = 'http://127.0.0.1:3000';
   try {
     const healthRes = await fetch(`${baseUrl}/api/health`);
@@ -93,6 +157,9 @@ async function runVerification() {
 
       const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
       const sitemapXml = await sitemapRes.text();
+      for (const route of ['/portfolio', '/galeria', '/contactos', '/blog', '/agendamento']) {
+        assert.ok(sitemapXml.includes(route), `Rota ausente no sitemap: ${route}`);
+      }
       for (const eq of EQUIPMENT_CATALOG) {
         assert.ok(sitemapXml.includes(`/equipamentos/${eq.slug}`), `Equipamento ausente no sitemap: ${eq.slug}`);
       }

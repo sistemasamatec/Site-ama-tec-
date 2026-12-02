@@ -39,6 +39,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsRecord = {
   equipmentImagesJson: '{}',
   logoUrl: '',
   logoFooterUrl: '',
+  youtubeUrl: '',
   facebookUrl: '',
   instagramUrl: '',
   tiktokUrl: '',
@@ -88,6 +89,23 @@ export const BLOG_CATEGORIES = [
   'Segurança eléctrica',
   'Inovação',
   'Novidades Ama Tec',
+] as const;
+
+export const VIDEO_CATEGORIES = [
+  'Reparações & Bancada',
+  'Electrónica & Placas',
+  'Equipamentos Industriais',
+  'Informática & POS',
+  'Dicas & Segurança',
+  'Institucional Ama Tec',
+] as const;
+
+export const VIDEO_SOCIAL_PLATFORMS = [
+  'YouTube',
+  'Instagram',
+  'TikTok',
+  'Facebook',
+  'LinkedIn',
 ] as const;
 
 export const DEFAULT_BLOG_POSTS: BlogPostRecord[] = [

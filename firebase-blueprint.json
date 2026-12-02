@@ -636,6 +636,10 @@
           "type": "string",
           "maxLength": 400
         },
+        "youtubeUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
         "facebookUrl": {
           "type": "string",
           "maxLength": 300
@@ -658,6 +662,68 @@
         }
       },
       "required": ["businessHoursWeekdays", "businessHoursSaturday", "whatsappNumber", "phoneSecondary", "email", "updatedAt"]
+    },
+    "VideoGalleryItem": {
+      "title": "VideoGalleryItem",
+      "description": "Published YouTube video showcased in the Ama Tec video gallery and connected social channels.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "youtubeUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 300
+        },
+        "youtubeId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "socialPlatform": {
+          "type": "string",
+          "enum": ["YouTube", "Instagram", "TikTok", "Facebook", "LinkedIn"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "publishedDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "youtubeUrl",
+        "youtubeId",
+        "category",
+        "socialPlatform",
+        "publishedDate",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -688,6 +754,10 @@
     "/blog_posts/{postId}": {
       "schema": { "$ref": "#/entities/BlogPost" },
       "description": "Technical articles and Ama Tec announcements."
+    },
+    "/video_gallery/{videoId}": {
+      "schema": { "$ref": "#/entities/VideoGalleryItem" },
+      "description": "Published YouTube videos connected to Ama Tec social channels."
     },
     "/site_settings/{settingId}": {
       "schema": { "$ref": "#/entities/SiteSettings" },

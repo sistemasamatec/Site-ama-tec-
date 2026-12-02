@@ -70,7 +70,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { label: 'Equipamentos', to: '/equipamentos' },
     { label: 'Agendamento', to: '/agendamento' },
     { label: 'Como Funciona', to: '/como-funciona' },
-    { label: 'Portfólio', to: '/portfolio' },
+    { label: 'Portfólio & Vídeos', to: '/portfolio' },
     { label: 'Resultados', to: '/resultados' },
     { label: 'Blog Técnico', to: '/blog' },
     { label: 'Contactos', to: '/contactos' },
@@ -528,11 +528,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <p>{settings.businessHoursWeekdays}</p>
               <p>{settings.businessHoursSaturday}</p>
             </div>
-            {(safeExternalHref(settings.facebookUrl) ||
+            {(safeExternalHref(settings.youtubeUrl) ||
+              safeExternalHref(settings.facebookUrl) ||
               safeExternalHref(settings.instagramUrl) ||
               safeExternalHref(settings.tiktokUrl) ||
               safeExternalHref(settings.linkedinUrl)) && (
               <div className="mt-4 flex flex-wrap gap-3 text-xs text-slate-300">
+                {safeExternalHref(settings.youtubeUrl) && (
+                  <a href={safeExternalHref(settings.youtubeUrl)!} target="_blank" rel="noopener noreferrer" className="hit-slop hover:text-[#F2B84B]">YouTube</a>
+                )}
                 {safeExternalHref(settings.facebookUrl) && (
                   <a href={safeExternalHref(settings.facebookUrl)!} target="_blank" rel="noopener noreferrer" className="hit-slop hover:text-[#F2B84B]">Facebook</a>
                 )}

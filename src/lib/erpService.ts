@@ -20,7 +20,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
-import { isSafeImageUrl } from './mediaHelpers';
+import { extractYouTubeVideoId, isSafeImageUrl } from './mediaHelpers';
 import type {
   AdminUserRecord,
   AuditLogRecord,
@@ -32,6 +32,7 @@ import type {
   QuoteStatus,
   ServiceRequestRecord,
   SiteSettingsRecord,
+  VideoGalleryItemRecord,
   WorkOrderRecord,
   WorkOrderStatus,
 } from '../types/erp';
@@ -657,6 +658,7 @@ export async function saveSiteSettingsAdmin(settings: SiteSettingsRecord): Promi
       equipmentImagesJson: cleanStr(settings.equipmentImagesJson, 16000),
       logoUrl: cleanStr(settings.logoUrl, 400),
       logoFooterUrl: cleanStr(settings.logoFooterUrl, 400),
+      youtubeUrl: cleanStr(settings.youtubeUrl, 300),
       facebookUrl: cleanStr(settings.facebookUrl, 300),
       instagramUrl: cleanStr(settings.instagramUrl, 300),
       tiktokUrl: cleanStr(settings.tiktokUrl, 300),
@@ -771,6 +773,105 @@ export async function deleteAdminUser(uid: string): Promise<void> {
   const path = `admins/${uid}`;
   try {
     await deleteDoc(doc(db, 'admins', uid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export function subscribePublicVideoGallery(
+  cb: (items: VideoGalleryItemRecord[]) => void,
+  includeDrafts = false
+): Unsubscribe {
+  const q = includeDrafts
+    ? query(collection(db, 'video_gallery'))
+    : query(collection(db, 'video_gallery'), where('published', '==', true));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as VideoGalleryItemRecord),
+      }));
+      items.sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
+      cb(items);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'video_gallery')
+  );
+}
+
+export async function saveVideoGalleryItemAdmin(
+  item: Omit<VideoGalleryItemRecord, 'createdAt' | 'updatedAt' | 'youtubeId'>
+): Promise<void> {
+  const youtubeId = extractYouTubeVideoId(item.youtubeUrl);
+  if (!youtubeId) {
+    throw new Error('Link do YouTube inválido. Utilize um endereço youtube.com ou youtu.be válido.');
+  }
+  const id = item.id || `vid_${Date.now()}`;
+  const path = `video_gallery/${id}`;
+  try {
+    await setDoc(doc(db, 'video_gallery', id), {
+      title: cleanStr(item.title, 160),
+      youtubeUrl: cleanStr(item.youtubeUrl, 300),
+      youtubeId,
+      category: cleanStr(item.category, 80) || 'Reparações & Bancada',
+      socialPlatform: item.socialPlatform || 'YouTube',
+      description: cleanStr(item.description, 600),
+      publishedDate: cleanStr(item.publishedDate, 32) || new Date().toISOString().slice(0, 7),
+      published: Boolean(item.published),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function updateVideoGalleryItemAdmin(
+  videoId: string,
+  patch: Partial<Omit<VideoGalleryItemRecord, 'id' | 'createdAt' | 'updatedAt' | 'youtubeId'>>
+): Promise<void> {
+  const path = `video_gallery/${videoId}`;
+  try {
+    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.title !== undefined) payload.title = cleanStr(patch.title, 160);
+    if (patch.youtubeUrl !== undefined) {
+      const youtubeId = extractYouTubeVideoId(patch.youtubeUrl);
+      if (!youtubeId) {
+        throw new Error('Link do YouTube inválido.');
+      }
+      payload.youtubeUrl = cleanStr(patch.youtubeUrl, 300);
+      payload.youtubeId = youtubeId;
+    }
+    if (patch.category !== undefined) payload.category = cleanStr(patch.category, 80);
+    if (patch.socialPlatform !== undefined) payload.socialPlatform = patch.socialPlatform;
+    if (patch.description !== undefined) payload.description = cleanStr(patch.description, 600);
+    if (patch.publishedDate !== undefined) payload.publishedDate = cleanStr(patch.publishedDate, 32);
+    if (patch.published !== undefined) payload.published = Boolean(patch.published);
+    await updateDoc(doc(db, 'video_gallery', videoId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleVideoPublishAdmin(
+  videoId: string,
+  published: boolean
+): Promise<void> {
+  const path = `video_gallery/${videoId}`;
+  try {
+    await updateDoc(doc(db, 'video_gallery', videoId), {
+      published,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteVideoGalleryItemAdmin(videoId: string): Promise<void> {
+  const path = `video_gallery/${videoId}`;
+  try {
+    await deleteDoc(doc(db, 'video_gallery', videoId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

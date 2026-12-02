@@ -25,6 +25,52 @@ export function isSafeImageUrl(url?: string): boolean {
   return safeExternalHref(trimmed) !== null;
 }
 
+const YOUTUBE_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
+
+export function extractYouTubeVideoId(rawUrl?: string): string | null {
+  const safe = safeExternalHref(rawUrl);
+  if (!safe) return null;
+  try {
+    const parsed = new URL(safe);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    let candidate: string | null = null;
+
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      candidate = seg;
+    } else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'watch' || parsed.pathname === '/watch') {
+        candidate = parsed.searchParams.get('v');
+      } else if (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live' || parts[0] === 'v') {
+        candidate = parts[1] || null;
+      }
+    }
+
+    if (!candidate || !YOUTUBE_ID_REGEX.test(candidate)) {
+      return null;
+    }
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
+export function getYouTubeEmbedUrl(videoId: string): string {
+  const cleanId = YOUTUBE_ID_REGEX.test(videoId) ? videoId : '';
+  return cleanId ? `https://www.youtube-nocookie.com/embed/${cleanId}?rel=0&modestbranding=1` : '';
+}
+
+export function getYouTubeWatchUrl(videoId: string): string {
+  const cleanId = YOUTUBE_ID_REGEX.test(videoId) ? videoId : '';
+  return cleanId ? `https://www.youtube.com/watch?v=${cleanId}` : 'https://www.youtube.com';
+}
+
+export function getYouTubeThumbnailUrl(videoId: string): string {
+  const cleanId = YOUTUBE_ID_REGEX.test(videoId) ? videoId : '';
+  return cleanId ? `https://i.ytimg.com/vi/${cleanId}/hqdefault.jpg` : '';
+}
+
 export function parseEquipmentImagesMap(rawJson?: string): Record<string, string> {
   if (!rawJson) return {};
   try {

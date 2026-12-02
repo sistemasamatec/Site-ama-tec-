@@ -86,6 +86,7 @@ export default function App() {
                     <Route path="/agendamento" element={<SchedulingPage />} />
                     <Route path="/como-funciona" element={<HowItWorksPage />} />
                     <Route path="/portfolio" element={<PortfolioPage />} />
+                    <Route path="/galeria" element={<PortfolioPage />} />
                     <Route path="/resultados" element={<ResultsPage />} />
                     <Route path="/blog" element={<BlogPage />} />
                     <Route path="/blog/:slug" element={<BlogPage />} />
