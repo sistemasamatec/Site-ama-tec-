@@ -1,0 +1,6 @@
+{
+  "name": "Ama Tec — Assistência Técnica & ERP",
+  "description": "Website institucional e portal operacional integrado ao ERP da Ama Tec Prestação de Serviços & Comércio Geral (SU), Luanda, Angola.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

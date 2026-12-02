@@ -1,0 +1,444 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && uid is string && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'amatec.electronica@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Entity Validators
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'role', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.role in ['admin', 'technician', 'staff'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidClientProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'phone', 'email', 'clientType', 'consentAccepted', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'phone', 'whatsapp', 'email', 'clientType', 'companyName',
+          'province', 'municipality', 'neighborhood', 'address', 'consentAccepted', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+        isValidOptionalString(data, 'whatsapp', 32) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.clientType in ['particular', 'empresa'] &&
+        isValidOptionalString(data, 'companyName', 150) &&
+        isValidOptionalString(data, 'province', 80) &&
+        isValidOptionalString(data, 'municipality', 80) &&
+        isValidOptionalString(data, 'neighborhood', 100) &&
+        isValidOptionalString(data, 'address', 300) &&
+        data.consentAccepted is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttachmentNames(data) {
+      return !('attachmentNames' in data) || (
+        data.attachmentNames is list &&
+        data.attachmentNames.size() <= 5 &&
+        (data.attachmentNames.size() == 0 || (data.attachmentNames[0] is string && data.attachmentNames[0].size() <= 120))
+      );
+    }
+
+    function isValidAttachmentUrls(data) {
+      return !('attachmentUrls' in data) || (
+        data.attachmentUrls is list &&
+        data.attachmentUrls.size() <= 5 &&
+        (data.attachmentUrls.size() == 0 || (data.attachmentUrls[0] is string && data.attachmentUrls[0].size() <= 400))
+      );
+    }
+
+    function isValidServiceRequest(data) {
+      return data.keys().hasAll([
+          'requestCode', 'idempotencyKey', 'source', 'clientUid', 'fullName', 'phone', 'email',
+          'clientType', 'equipmentSlug', 'equipmentName', 'problemDescription', 'serviceMode',
+          'preferredDate', 'preferredPeriod', 'status', 'consentAccepted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestCode', 'idempotencyKey', 'source', 'clientUid', 'fullName', 'phone', 'whatsapp',
+          'email', 'clientType', 'companyName', 'equipmentSlug', 'equipmentName', 'equipmentCategory',
+          'brand', 'model', 'serialNumber', 'problemDescription', 'attachmentNames', 'attachmentUrls', 'serviceMode',
+          'province', 'municipality', 'neighborhood', 'address', 'preferredDate', 'preferredPeriod',
+          'notes', 'status', 'proposedDate', 'assignedTechnician', 'linkedWorkOrderCode',
+          'consentAccepted', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.requestCode) &&
+        isValidId(data.idempotencyKey) &&
+        data.source in ['WEBSITE', 'AI_AGENT'] &&
+        isValidId(data.clientUid) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+        isValidOptionalString(data, 'whatsapp', 32) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.clientType in ['particular', 'empresa'] &&
+        isValidOptionalString(data, 'companyName', 150) &&
+        data.equipmentSlug is string && data.equipmentSlug.size() >= 2 && data.equipmentSlug.size() <= 100 &&
+        data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
+        isValidOptionalString(data, 'equipmentCategory', 100) &&
+        isValidOptionalString(data, 'brand', 80) &&
+        isValidOptionalString(data, 'model', 80) &&
+        isValidOptionalString(data, 'serialNumber', 80) &&
+        data.problemDescription is string && data.problemDescription.size() >= 5 && data.problemDescription.size() <= 2000 &&
+        isValidAttachmentNames(data) &&
+        isValidAttachmentUrls(data) &&
+        data.serviceMode in ['domicilio', 'oficina', 'empresa'] &&
+        isValidOptionalString(data, 'province', 80) &&
+        isValidOptionalString(data, 'municipality', 80) &&
+        isValidOptionalString(data, 'neighborhood', 100) &&
+        isValidOptionalString(data, 'address', 300) &&
+        data.preferredDate is string && data.preferredDate.size() >= 4 && data.preferredDate.size() <= 32 &&
+        data.preferredPeriod in ['manha', 'tarde', 'flexivel'] &&
+        isValidOptionalString(data, 'notes', 1000) &&
+        data.status in [
+          'Pendente de confirmação',
+          'Confirmado',
+          'Reagendamento solicitado',
+          'Técnico atribuído',
+          'Em atendimento',
+          'Concluído',
+          'Cancelado'
+        ] &&
+        isValidOptionalString(data, 'proposedDate', 32) &&
+        isValidOptionalString(data, 'assignedTechnician', 120) &&
+        isValidOptionalString(data, 'linkedWorkOrderCode', 40) &&
+        data.consentAccepted is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkOrder(data) {
+      return data.keys().hasAll([
+          'osNumber', 'requestId', 'clientUid', 'clientName', 'equipmentName',
+          'status', 'quoteStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'osNumber', 'requestId', 'clientUid', 'clientName', 'equipmentName',
+          'brand', 'model', 'diagnosis', 'quoteAmountAoa', 'quoteStatus',
+          'status', 'assignedTechnician', 'documentNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.osNumber) &&
+        isValidId(data.requestId) &&
+        isValidId(data.clientUid) &&
+        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+        data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
+        isValidOptionalString(data, 'brand', 80) &&
+        isValidOptionalString(data, 'model', 80) &&
+        isValidOptionalString(data, 'diagnosis', 2000) &&
+        (!('quoteAmountAoa' in data) || (data.quoteAmountAoa is number && data.quoteAmountAoa >= 0)) &&
+        data.quoteStatus in ['Pendente', 'Disponibilizado', 'Aprovado', 'Recusado'] &&
+        data.status in [
+          'Pendente de confirmação',
+          'Confirmado',
+          'Técnico atribuído',
+          'Em atendimento',
+          'Concluído',
+          'Cancelado'
+        ] &&
+        isValidOptionalString(data, 'assignedTechnician', 120) &&
+        isValidOptionalString(data, 'documentNotes', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['entityType', 'entityId', 'action', 'actorUid', 'details', 'createdAt']) &&
+        data.keys().hasOnly(['entityType', 'entityId', 'action', 'actorUid', 'actorEmail', 'details', 'createdAt']) &&
+        data.entityType in ['service_request', 'work_order', 'client', 'portfolio', 'blog', 'settings'] &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        isValidId(data.actorUid) &&
+        isValidOptionalString(data, 'actorEmail', 200) &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPortfolioItem(data) {
+      return data.keys().hasAll([
+          'equipmentName', 'problemIdentified', 'interventionExecuted', 'resultSummary',
+          'serviceDate', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'equipmentName', 'brand', 'problemIdentified', 'interventionExecuted', 'resultSummary',
+          'serviceDate', 'beforeNote', 'afterNote', 'imageUrl', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
+        isValidOptionalString(data, 'brand', 80) &&
+        data.problemIdentified is string && data.problemIdentified.size() >= 5 && data.problemIdentified.size() <= 1000 &&
+        data.interventionExecuted is string && data.interventionExecuted.size() >= 5 && data.interventionExecuted.size() <= 1500 &&
+        data.resultSummary is string && data.resultSummary.size() >= 5 && data.resultSummary.size() <= 600 &&
+        data.serviceDate is string && data.serviceDate.size() >= 4 && data.serviceDate.size() <= 32 &&
+        isValidOptionalString(data, 'beforeNote', 400) &&
+        isValidOptionalString(data, 'afterNote', 400) &&
+        isValidOptionalString(data, 'imageUrl', 400) &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+          'slug', 'title', 'category', 'excerpt', 'content', 'authorName',
+          'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'slug', 'title', 'category', 'excerpt', 'content', 'authorName',
+          'imageUrl', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 128 && data.slug.matches('^[a-z0-9_\\-]+$') &&
+        data.title is string && data.title.size() >= 5 && data.title.size() <= 180 &&
+        data.category in [
+          'Dicas de manutenção',
+          'Cuidados com electrodomésticos',
+          'Problemas frequentes',
+          'Tecnologia',
+          'Informática',
+          'Equipamentos industriais',
+          'Segurança eléctrica',
+          'Inovação',
+          'Novidades Ama Tec'
+        ] &&
+        data.excerpt is string && data.excerpt.size() >= 10 && data.excerpt.size() <= 400 &&
+        data.content is string && data.content.size() >= 20 && data.content.size() <= 10000 &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 100 &&
+        isValidOptionalString(data, 'imageUrl', 400) &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['businessHoursWeekdays', 'businessHoursSaturday', 'whatsappNumber', 'phoneSecondary', 'email', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'businessHoursWeekdays', 'businessHoursSaturday', 'businessHoursSunday',
+          'whatsappNumber', 'phoneSecondary', 'email', 'address', 'announcementText',
+          'heroBadge', 'heroTitle', 'heroSubtitle', 'ctaTitle', 'ctaSubtitle',
+          'heroImageUrl', 'aboutImageUrl', 'catDomesticImageUrl', 'catIndustrialImageUrl',
+          'catElectronicsImageUrl', 'equipmentImagesJson', 'logoUrl', 'logoFooterUrl',
+          'facebookUrl', 'instagramUrl', 'tiktokUrl', 'linkedinUrl', 'updatedAt'
+        ]) &&
+        data.businessHoursWeekdays is string && data.businessHoursWeekdays.size() <= 100 &&
+        data.businessHoursSaturday is string && data.businessHoursSaturday.size() <= 100 &&
+        isValidOptionalString(data, 'businessHoursSunday', 100) &&
+        data.whatsappNumber is string && data.whatsappNumber.size() <= 40 &&
+        data.phoneSecondary is string && data.phoneSecondary.size() <= 40 &&
+        data.email is string && data.email.size() <= 120 &&
+        isValidOptionalString(data, 'address', 200) &&
+        isValidOptionalString(data, 'announcementText', 300) &&
+        isValidOptionalString(data, 'heroBadge', 120) &&
+        isValidOptionalString(data, 'heroTitle', 200) &&
+        isValidOptionalString(data, 'heroSubtitle', 350) &&
+        isValidOptionalString(data, 'ctaTitle', 200) &&
+        isValidOptionalString(data, 'ctaSubtitle', 300) &&
+        isValidOptionalString(data, 'heroImageUrl', 400) &&
+        isValidOptionalString(data, 'aboutImageUrl', 400) &&
+        isValidOptionalString(data, 'catDomesticImageUrl', 400) &&
+        isValidOptionalString(data, 'catIndustrialImageUrl', 400) &&
+        isValidOptionalString(data, 'catElectronicsImageUrl', 400) &&
+        isValidOptionalString(data, 'equipmentImagesJson', 16000) &&
+        isValidOptionalString(data, 'logoUrl', 400) &&
+        isValidOptionalString(data, 'logoFooterUrl', 400) &&
+        isValidOptionalString(data, 'facebookUrl', 300) &&
+        isValidOptionalString(data, 'instagramUrl', 300) &&
+        isValidOptionalString(data, 'tiktokUrl', 300) &&
+        isValidOptionalString(data, 'linkedinUrl', 300) &&
+        data.updatedAt is timestamp;
+    }
+
+    // 1. Admins
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) && isAdmin() && isValidAdminUser(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(adminId) && isAdmin() && isValidAdminUser(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // 2. Clients (PII strictly restricted to owner or admin)
+    match /clients/{clientId} {
+      allow get: if isValidId(clientId) && (isOwner(existing().uid) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(clientId) &&
+        isVerifiedUser() &&
+        isValidClientProfile(incoming()) &&
+        (incoming().uid == request.auth.uid || isAdmin()) &&
+        incoming().consentAccepted == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(clientId) &&
+        isValidClientProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            isOwner(existing().uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'whatsapp', 'companyName',
+              'province', 'municipality', 'neighborhood', 'address', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(clientId) && isAdmin();
+    }
+
+    // 3. Service Requests (ERP intake)
+    match /service_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isOwner(existing().clientUid) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.clientUid == request.auth.uid);
+      allow create: if isValidId(requestId) &&
+        isVerifiedUser() &&
+        isValidServiceRequest(incoming()) &&
+        incoming().consentAccepted == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            incoming().clientUid == request.auth.uid &&
+            incoming().status == 'Pendente de confirmação' &&
+            !('assignedTechnician' in incoming()) &&
+            !('linkedWorkOrderCode' in incoming())
+          )
+        );
+      allow update: if isValidId(requestId) &&
+        isValidServiceRequest(incoming()) &&
+        incoming().clientUid == existing().clientUid &&
+        incoming().requestCode == existing().requestCode &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            isOwner(existing().clientUid) &&
+            !(existing().status in ['Concluído', 'Cancelado']) &&
+            (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'preferredDate', 'preferredPeriod', 'updatedAt'])
+              ) || (
+                incoming().status == 'Cancelado' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // 4. Work Orders (Ordens de Serviço)
+    match /work_orders/{orderId} {
+      allow get: if isValidId(orderId) && (isOwner(existing().clientUid) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.clientUid == request.auth.uid);
+      allow create: if isValidId(orderId) &&
+        isAdmin() &&
+        isValidWorkOrder(incoming()) &&
+        exists(/databases/$(database)/documents/service_requests/$(incoming().requestId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) &&
+        isValidWorkOrder(incoming()) &&
+        incoming().osNumber == existing().osNumber &&
+        incoming().requestId == existing().requestId &&
+        incoming().clientUid == existing().clientUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            isOwner(existing().clientUid) &&
+            !(existing().status in ['Concluído', 'Cancelado']) &&
+            existing().quoteStatus == 'Disponibilizado' &&
+            incoming().quoteStatus in ['Aprovado', 'Recusado'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['quoteStatus', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // 5. Audit Logs (append-only for admins & owner creation trace)
+    match /audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isVerifiedUser() &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 6. Portfolio Items (public when published, no PII)
+    match /portfolio_items/{itemId} {
+      allow get: if isValidId(itemId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isValidId(itemId) && isAdmin() && isValidPortfolioItem(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) && isAdmin() && isValidPortfolioItem(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // 7. Blog Posts (public when published)
+    match /blog_posts/{postId} {
+      allow get: if isValidId(postId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isValidId(postId) && isAdmin() && isValidBlogPost(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId) && isAdmin() && isValidBlogPost(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(postId) && isAdmin();
+    }
+
+    // 8. Site Settings
+    match /site_settings/{settingId} {
+      allow get, list: if true;
+      allow create: if isValidId(settingId) && isAdmin() && isValidSiteSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isAdmin() && isValidSiteSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+  }
+}
