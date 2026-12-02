@@ -14,7 +14,7 @@ import type {
   ServerMetricsSnapshot,
 } from './src/types/erp.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = path.resolve(process.cwd(), '.erp_runtime_store.json');
 const UPLOADS_DIR = path.resolve(process.cwd(), '.erp_uploads');
 const BUILTIN_IMAGES_DIR = path.resolve(process.cwd(), 'src/assets/images');
@@ -25,7 +25,10 @@ if (!fs.existsSync(UPLOADS_DIR)) {
 
 interface StatusMirrorEntry {
   requestCode: string;
-  phoneDigits: string;
+  phoneHash6?: string;
+  phoneHash9?: string;
+  /** @deprecated Legacy field migrated automatically on sync; never written on new updates */
+  phoneDigits?: string;
   equipmentName: string;
   serviceMode: 'domicilio' | 'oficina' | 'empresa';
   preferredDate: string;
@@ -38,6 +41,16 @@ interface StatusMirrorEntry {
   quoteAmountAoa?: number;
   createdAtIso: string;
   updatedAtIso: string;
+}
+
+interface EncryptedBlob {
+  iv: string;
+  tag: string;
+  ciphertext: string;
+}
+
+interface PersistedRuntimeStore extends Partial<RuntimeStore> {
+  encryptedSensitiveData?: EncryptedBlob;
 }
 
 interface RuntimeStore {
@@ -64,14 +77,81 @@ interface RuntimeStore {
   };
 }
 
+function getEncryptionKey(): Buffer | null {
+  const secret = (process.env.DATA_ENCRYPTION_KEY || '').trim();
+  if (!secret) return null;
+  return crypto.createHash('sha256').update(`amatec-aes256:${secret}`).digest();
+}
+
+function getPhoneHmacSecret(): string {
+  const secret = (process.env.DATA_ENCRYPTION_KEY || process.env.ERP_WEBHOOK_SECRET || '').trim();
+  return secret
+    ? `amatec-phone-hmac:${secret}`
+    : `amatec-phone-hmac:${firebaseConfig.projectId}:${firebaseConfig.firestoreDatabaseId}`;
+}
+
+function hashPhoneDigits(digits: string): string {
+  return crypto.createHmac('sha256', getPhoneHmacSecret()).update(digits).digest('hex');
+}
+
+function safeTimingEqualHex(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+function encryptSensitiveJson(payload: unknown, key: Buffer): EncryptedBlob {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    iv: iv.toString('hex'),
+    tag: tag.toString('hex'),
+    ciphertext: encrypted.toString('base64'),
+  };
+}
+
+function decryptSensitiveJson<T>(blob: EncryptedBlob, key: Buffer): T | null {
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(blob.iv, 'hex'));
+    decipher.setAuthTag(Buffer.from(blob.tag, 'hex'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(blob.ciphertext, 'base64')),
+      decipher.final(),
+    ]);
+    return JSON.parse(decrypted.toString('utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
 function loadStore(): RuntimeStore {
   try {
     if (fs.existsSync(DATA_FILE)) {
       const raw = fs.readFileSync(DATA_FILE, 'utf-8');
-      const parsed = JSON.parse(raw) as Partial<RuntimeStore>;
+      const parsed = JSON.parse(raw) as PersistedRuntimeStore;
+      let intakeQueue = Array.isArray(parsed.intakeQueue) ? parsed.intakeQueue : [];
+      let contactMessages = Array.isArray(parsed.contactMessages) ? parsed.contactMessages : [];
+
+      const encKey = getEncryptionKey();
+      if (parsed.encryptedSensitiveData && encKey) {
+        const decrypted = decryptSensitiveJson<{
+          intakeQueue?: RuntimeStore['intakeQueue'];
+          contactMessages?: RuntimeStore['contactMessages'];
+        }>(parsed.encryptedSensitiveData, encKey);
+        if (decrypted) {
+          if (Array.isArray(decrypted.intakeQueue)) intakeQueue = decrypted.intakeQueue;
+          if (Array.isArray(decrypted.contactMessages)) contactMessages = decrypted.contactMessages;
+        }
+      }
+
       return {
-        intakeQueue: Array.isArray(parsed.intakeQueue) ? parsed.intakeQueue : [],
-        contactMessages: Array.isArray(parsed.contactMessages) ? parsed.contactMessages : [],
+        intakeQueue,
+        contactMessages,
         statusMirror: parsed.statusMirror && typeof parsed.statusMirror === 'object' ? parsed.statusMirror : {},
         publishedBlogSlugs: Array.isArray(parsed.publishedBlogSlugs) ? parsed.publishedBlogSlugs : [],
         metrics: {
@@ -86,8 +166,8 @@ function loadStore(): RuntimeStore {
         },
       };
     }
-  } catch (err) {
-    console.warn('Falha ao ler store local:', err);
+  } catch {
+    console.warn('Falha ao ler store local.');
   }
   return {
     intakeQueue: [],
@@ -107,11 +187,26 @@ function loadStore(): RuntimeStore {
   };
 }
 
-function saveStore(store: RuntimeStore): void {
+function saveStore(currentStore: RuntimeStore): void {
   try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(store, null, 2), 'utf-8');
-  } catch (err) {
-    console.warn('Falha ao gravar store local:', err);
+    const encKey = getEncryptionKey();
+    const toPersist: PersistedRuntimeStore = encKey
+      ? {
+          encryptedSensitiveData: encryptSensitiveJson(
+            {
+              intakeQueue: currentStore.intakeQueue,
+              contactMessages: currentStore.contactMessages,
+            },
+            encKey
+          ),
+          statusMirror: currentStore.statusMirror,
+          publishedBlogSlugs: currentStore.publishedBlogSlugs,
+          metrics: currentStore.metrics,
+        }
+      : currentStore;
+    fs.writeFileSync(DATA_FILE, JSON.stringify(toPersist, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  } catch {
+    console.warn('Falha ao gravar store local.');
   }
 }
 
@@ -137,6 +232,48 @@ function checkRateLimit(ip: string, limit = 60, windowMs = 60_000): boolean {
   }
   entry.count += 1;
   return true;
+}
+
+// Auth/lookup brute-force lockout per IP + bucket
+const authFailureMap: Record<string, { failures: number; lockedUntil: number; windowEndsAt: number }> = {};
+function isAuthLockedOut(key: string): number {
+  const now = Date.now();
+  const keys = Object.keys(authFailureMap);
+  if (keys.length > 300) {
+    for (const k of keys) {
+      if (authFailureMap[k].lockedUntil < now && authFailureMap[k].windowEndsAt < now) {
+        delete authFailureMap[k];
+      }
+    }
+  }
+  const entry = authFailureMap[key];
+  if (!entry) return 0;
+  if (entry.lockedUntil > now) {
+    return Math.ceil((entry.lockedUntil - now) / 1000);
+  }
+  return 0;
+}
+
+function recordAuthFailure(key: string, maxFailures = 5, lockDurationMs = 5 * 60_000): void {
+  const now = Date.now();
+  const entry = authFailureMap[key];
+  if (!entry || entry.windowEndsAt < now) {
+    authFailureMap[key] = {
+      failures: 1,
+      lockedUntil: 0,
+      windowEndsAt: now + 10 * 60_000,
+    };
+    return;
+  }
+  entry.failures += 1;
+  if (entry.failures >= maxFailures) {
+    const multiplier = entry.failures >= maxFailures * 2 ? 2 : 1;
+    entry.lockedUntil = now + lockDurationMs * multiplier;
+  }
+}
+
+function clearAuthFailures(key: string): void {
+  delete authFailureMap[key];
 }
 
 function digitsOnly(val: string): string {
@@ -195,17 +332,81 @@ function dispatchErpWebhook(event: string, payload: unknown): void {
     .finally(() => clearTimeout(timer));
 }
 
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const FIREBASE_UID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
 function sanitizeText(val: unknown, maxLen: number): string {
   if (typeof val !== 'string') return '';
   return val.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, maxLen);
 }
 
-async function verifyAdminBearer(req: Request, res: Response): Promise<boolean> {
+function detectImageSignature(buf: Buffer): 'jpg' | 'png' | 'webp' | 'gif' | null {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'jpg';
+  }
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'png';
+  }
+  if (
+    buf[0] === 0x47 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x38 &&
+    (buf[4] === 0x37 || buf[4] === 0x39) &&
+    buf[5] === 0x61
+  ) {
+    return 'gif';
+  }
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  return null;
+}
+
+function setNoStoreHeaders(res: Response): void {
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('Pragma', 'no-cache');
+}
+
+async function lookupFirebaseUser(
+  req: Request,
+  res: Response,
+  failureBucket: string
+): Promise<{ localId: string; email?: string; emailVerified: boolean; idToken: string } | null> {
+  setNoStoreHeaders(res);
+  const ip = req.ip || 'unknown';
+  const rateKey = `${failureBucket}:${ip}`;
+  const retryAfterSec = isAuthLockedOut(rateKey);
+  if (retryAfterSec > 0) {
+    res.setHeader('Retry-After', String(retryAfterSec));
+    res.status(429).json({ error: 'Demasiadas tentativas inválidas. Aguarde antes de tentar novamente.' });
+    return null;
+  }
+
   const authHeader = req.headers.authorization || '';
   const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!idToken) {
-    res.status(401).json({ error: 'Autenticação administrativa necessária.' });
-    return false;
+  if (!idToken || idToken.length > 4096) {
+    recordAuthFailure(rateKey);
+    res.status(401).json({ error: 'Autenticação necessária.' });
+    return null;
   }
 
   try {
@@ -218,32 +419,75 @@ async function verifyAdminBearer(req: Request, res: Response): Promise<boolean> 
       }
     );
     if (!lookupRes.ok) {
-      res.status(401).json({ error: 'Sessão administrativa inválida ou expirada.' });
-      return false;
+      recordAuthFailure(rateKey);
+      res.status(401).json({ error: 'Sessão inválida ou expirada.' });
+      return null;
     }
     const lookupData = (await lookupRes.json()) as {
       users?: { localId?: string; email?: string; emailVerified?: boolean }[];
     };
     const fbUser = lookupData.users?.[0];
-    if (!fbUser || !fbUser.localId || !fbUser.emailVerified) {
+    if (!fbUser || !fbUser.localId || !FIREBASE_UID_REGEX.test(fbUser.localId) || !fbUser.emailVerified) {
+      recordAuthFailure(rateKey);
       res.status(403).json({ error: 'Conta não verificada.' });
-      return false;
+      return null;
     }
 
+    clearAuthFailures(rateKey);
+    return {
+      localId: fbUser.localId,
+      email: fbUser.email,
+      emailVerified: Boolean(fbUser.emailVerified),
+      idToken,
+    };
+  } catch {
+    res.status(500).json({ error: 'Falha ao validar credenciais.' });
+    return null;
+  }
+}
+
+async function verifyVerifiedUserBearer(
+  req: Request,
+  res: Response
+): Promise<{ localId: string; email?: string } | null> {
+  const user = await lookupFirebaseUser(req, res, 'auth-user');
+  if (!user) return null;
+  return { localId: user.localId, email: user.email };
+}
+
+async function verifyAdminBearer(req: Request, res: Response): Promise<boolean> {
+  const ip = req.ip || 'unknown';
+  const adminKey = `auth-admin:${ip}`;
+  const retryAfterSec = isAuthLockedOut(adminKey);
+  if (retryAfterSec > 0) {
+    setNoStoreHeaders(res);
+    res.setHeader('Retry-After', String(retryAfterSec));
+    res.status(429).json({ error: 'Demasiadas tentativas administrativas falhadas. Aguarde antes de tentar novamente.' });
+    return false;
+  }
+
+  const fbUser = await lookupFirebaseUser(req, res, 'auth-admin');
+  if (!fbUser) return false;
+
+  try {
     if (fbUser.email?.toLowerCase() === 'amatec.electronica@gmail.com') {
+      clearAuthFailures(adminKey);
       return true;
     }
 
+    const encodedUid = encodeURIComponent(fbUser.localId);
     const adminCheckRes = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/admins/${fbUser.localId}`,
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/admins/${encodedUid}`,
       {
-        headers: { Authorization: `Bearer ${idToken}` },
+        headers: { Authorization: `Bearer ${fbUser.idToken}` },
       }
     );
     if (adminCheckRes.ok) {
+      clearAuthFailures(adminKey);
       return true;
     }
 
+    recordAuthFailure(adminKey);
     res.status(403).json({ error: 'Acesso reservado a administradores autorizados.' });
     return false;
   } catch {
@@ -344,10 +588,12 @@ function registerErpIntake(input: IntakeInput): {
     syncedToFirestore: false,
   };
 
+  const phoneDigitsClean = digitsOnly(record.phone);
   store.intakeQueue.unshift(record);
   store.statusMirror[record.requestCode.toUpperCase()] = {
     requestCode: record.requestCode,
-    phoneDigits: digitsOnly(record.phone),
+    phoneHash6: phoneDigitsClean.length >= 6 ? hashPhoneDigits(phoneDigitsClean.slice(-6)) : undefined,
+    phoneHash9: phoneDigitsClean.length >= 6 ? hashPhoneDigits(phoneDigitsClean.slice(-9)) : undefined,
     equipmentName: record.equipmentName,
     serviceMode: record.serviceMode,
     preferredDate: record.preferredDate,
@@ -472,18 +718,96 @@ function executeCatalogSearch(queryText: string) {
 
 async function startServer() {
   const app = express();
+  const isProd = process.env.NODE_ENV === 'production';
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
 
-  // Admin Image Upload Route (up to 8MB JSON wrapper for 5MB images, strictly authenticated)
+  // Enforce HTTPS redirect in production behind proxy (excluding local loopback healthchecks)
+  if (isProd) {
+    app.use((req, res, next) => {
+      const rawProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+      const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').trim();
+      const hostName = rawHost.split(':')[0].toLowerCase();
+      const isLoopback = hostName === 'localhost' || hostName === '127.0.0.1' || hostName === '::1';
+      if (rawProto === 'http' && !isLoopback && /^[a-z0-9.-]+(:\d+)?$/i.test(rawHost)) {
+        res.redirect(301, `https://${rawHost}${req.originalUrl}`);
+        return;
+      }
+      next();
+    });
+  }
+
+  // Block direct HTTP access to dotfiles, logs, runtime stores, and Firestore rule/config specs
+  app.use((req, res, next) => {
+    const reqPath = (req.path || '/').toLowerCase();
+    if (
+      reqPath.includes('/.') ||
+      reqPath.startsWith('/.') ||
+      reqPath.endsWith('.log') ||
+      reqPath.startsWith('/firestore.rules') ||
+      reqPath.startsWith('/draft_firestore.rules') ||
+      reqPath === '/firebase-blueprint.json' ||
+      reqPath === '/security_spec.md' ||
+      reqPath === '/walkthrough.md' ||
+      reqPath.startsWith('/scripts/')
+    ) {
+      res.status(404).send('Not found');
+      return;
+    }
+    next();
+  });
+
+  // Global Security Headers applied before ALL routes (including uploads and admin APIs)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (isProd) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    const scriptSrc = isProd
+      ? "script-src 'self' https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com"
+      : "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com";
+    const connectSrc = isProd
+      ? "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com"
+      : "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com";
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        scriptSrc,
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https:",
+        connectSrc,
+        "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'self'",
+      ].join('; ')
+    );
+    next();
+  });
+
+  // Admin Image Upload Route (up to 8MB JSON wrapper for 5MB images, strictly authenticated + magic-bytes verified)
   app.post('/api/admin/upload-image', express.json({ limit: '8mb' }), async (req: Request, res: Response) => {
     if (!(await verifyAdminBearer(req, res))) return;
     try {
+      if (!isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Payload inválido.' });
+        return;
+      }
       const body = req.body as {
         filename?: string;
         mimeType?: string;
         dataBase64?: string;
       };
       const mimeType = String(body.mimeType || '').toLowerCase().trim();
-      const allowedMimes: Record<string, string> = {
+      const allowedMimes: Record<string, 'jpg' | 'png' | 'webp' | 'gif'> = {
         'image/jpeg': 'jpg',
         'image/jpg': 'jpg',
         'image/png': 'png',
@@ -498,13 +822,13 @@ async function startServer() {
         return;
       }
 
-      let rawBase64 = String(body.dataBase64 || '').trim();
+      let rawBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
       const commaIdx = rawBase64.indexOf(',');
       if (commaIdx !== -1 && rawBase64.startsWith('data:')) {
         rawBase64 = rawBase64.slice(commaIdx + 1);
       }
-      if (!rawBase64) {
-        res.status(400).json({ error: 'Conteúdo da imagem ausente.' });
+      if (!rawBase64 || !/^[A-Za-z0-9+/=\s]+$/.test(rawBase64)) {
+        res.status(400).json({ error: 'Conteúdo da imagem ausente ou malformado.' });
         return;
       }
 
@@ -514,14 +838,24 @@ async function startServer() {
         return;
       }
 
+      const detectedFormat = detectImageSignature(buffer);
+      if (!detectedFormat || detectedFormat !== ext) {
+        res.status(400).json({ error: 'A assinatura binária do ficheiro não corresponde a uma imagem válida.' });
+        return;
+      }
+
       const baseSlug = sanitizeText(body.filename || 'imagem', 40)
         .replace(/\.[^.]+$/, '')
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, '-')
         .replace(/^-|-$/g, '') || 'imagem';
 
-      const safeFilename = `${baseSlug}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-      const targetPath = path.join(UPLOADS_DIR, safeFilename);
+      const safeFilename = `${baseSlug}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${detectedFormat}`;
+      const targetPath = path.resolve(UPLOADS_DIR, safeFilename);
+      if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+        res.status(400).json({ error: 'Nome de ficheiro inválido.' });
+        return;
+      }
       fs.writeFileSync(targetPath, buffer);
 
       res.status(201).json({
@@ -535,7 +869,7 @@ async function startServer() {
     }
   });
 
-  // Public Client Photo Attachment Upload (rate-limited, strict image MIME, max 5MB)
+  // Public Client Photo Attachment Upload (rate-limited, strict image MIME + magic bytes, max 5MB)
   app.post('/api/erp/upload-attachment', express.json({ limit: '8mb' }), (req: Request, res: Response) => {
     const ip = req.ip || 'unknown';
     if (!checkRateLimit(`upload:${ip}`, 15, 60_000)) {
@@ -543,13 +877,17 @@ async function startServer() {
       return;
     }
     try {
+      if (!isPlainObject(req.body)) {
+        res.status(400).json({ error: 'Payload inválido.' });
+        return;
+      }
       const body = req.body as {
         filename?: string;
         mimeType?: string;
         dataBase64?: string;
       };
       const mimeType = String(body.mimeType || '').toLowerCase().trim();
-      const allowedMimes: Record<string, string> = {
+      const allowedMimes: Record<string, 'jpg' | 'png' | 'webp'> = {
         'image/jpeg': 'jpg',
         'image/jpg': 'jpg',
         'image/png': 'png',
@@ -561,13 +899,13 @@ async function startServer() {
         return;
       }
 
-      let rawBase64 = String(body.dataBase64 || '').trim();
+      let rawBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
       const commaIdx = rawBase64.indexOf(',');
       if (commaIdx !== -1 && rawBase64.startsWith('data:')) {
         rawBase64 = rawBase64.slice(commaIdx + 1);
       }
-      if (!rawBase64) {
-        res.status(400).json({ error: 'Conteúdo da imagem ausente.' });
+      if (!rawBase64 || !/^[A-Za-z0-9+/=\s]+$/.test(rawBase64)) {
+        res.status(400).json({ error: 'Conteúdo da imagem ausente ou malformado.' });
         return;
       }
 
@@ -577,13 +915,19 @@ async function startServer() {
         return;
       }
 
+      const detectedFormat = detectImageSignature(buffer);
+      if (!detectedFormat || detectedFormat !== ext) {
+        res.status(400).json({ error: 'A assinatura binária do ficheiro não corresponde a uma imagem válida.' });
+        return;
+      }
+
       const baseSlug = sanitizeText(body.filename || 'avaria', 32)
         .replace(/\.[^.]+$/, '')
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, '-')
         .replace(/^-|-$/g, '') || 'avaria';
 
-      const safeFilename = `client_${baseSlug}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
+      const safeFilename = `client_${baseSlug}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${detectedFormat}`;
       const targetPath = path.resolve(UPLOADS_DIR, safeFilename);
       if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
         res.status(400).json({ error: 'Nome de ficheiro inválido.' });
@@ -603,7 +947,17 @@ async function startServer() {
   });
 
   app.use(express.json({ limit: '1mb' }));
-  app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
+  app.use(
+    '/uploads',
+    express.static(UPLOADS_DIR, {
+      maxAge: '7d',
+      setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'");
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      },
+    })
+  );
 
   // List uploaded & built-in images for Admin gallery picker
   app.get('/api/admin/uploads', async (req: Request, res: Response) => {
@@ -619,10 +973,12 @@ async function startServer() {
                 filename: f,
                 url: `/uploads/${f}`,
                 size: stat.size,
-                mtimeMs: stat.mtimeMs,
+                updatedAtIso: stat.mtime.toISOString(),
+                _sortMs: stat.mtimeMs,
               };
             })
-            .sort((a, b) => b.mtimeMs - a.mtimeMs)
+            .sort((a, b) => b._sortMs - a._sortMs)
+            .map(({ _sortMs: _unused, ...item }) => item)
         : [];
 
       const builtInFiles = fs.existsSync(BUILTIN_IMAGES_DIR)
@@ -661,20 +1017,34 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Admin status mirror sync (keeps guest tracking up to date with Firestore changes without PII)
+  // Admin status mirror sync (keeps guest tracking up to date with Firestore changes without storing raw phone PII)
   app.post('/api/admin/status-sync', async (req: Request, res: Response) => {
     if (!(await verifyAdminBearer(req, res))) return;
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Payload inválido.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const requestCode = sanitizeText(body.requestCode, 40).toUpperCase();
-    if (!requestCode) {
-      res.status(400).json({ error: 'Código do pedido em falta.' });
+    if (!requestCode || !/^[A-Z0-9-]{4,40}$/.test(requestCode)) {
+      res.status(400).json({ error: 'Código do pedido inválido ou em falta.' });
       return;
     }
     const prev = store.statusMirror[requestCode];
-    const phoneDigits = sanitizeText(body.phone, 32) ? digitsOnly(String(body.phone)) : (prev?.phoneDigits || '');
+    const suppliedDigits = sanitizeText(body.phone, 32) ? digitsOnly(String(body.phone)) : '';
+    const phoneHash6 =
+      suppliedDigits.length >= 6
+        ? hashPhoneDigits(suppliedDigits.slice(-6))
+        : prev?.phoneHash6 || (prev?.phoneDigits && prev.phoneDigits.length >= 6 ? hashPhoneDigits(prev.phoneDigits.slice(-6)) : undefined);
+    const phoneHash9 =
+      suppliedDigits.length >= 6
+        ? hashPhoneDigits(suppliedDigits.slice(-9))
+        : prev?.phoneHash9 || (prev?.phoneDigits && prev.phoneDigits.length >= 6 ? hashPhoneDigits(prev.phoneDigits.slice(-9)) : undefined);
+
     store.statusMirror[requestCode] = {
       requestCode,
-      phoneDigits,
+      phoneHash6,
+      phoneHash9,
       equipmentName: sanitizeText(body.equipmentName, 140) || prev?.equipmentName || 'Equipamento Electrónico',
       serviceMode:
         body.serviceMode === 'domicilio' || body.serviceMode === 'empresa' || body.serviceMode === 'oficina'
@@ -690,7 +1060,7 @@ async function startServer() {
       assignedTechnician: sanitizeText(body.assignedTechnician, 120) || prev?.assignedTechnician,
       linkedWorkOrderCode: sanitizeText(body.linkedWorkOrderCode, 40) || prev?.linkedWorkOrderCode,
       quoteStatus: sanitizeText(body.quoteStatus, 40) || prev?.quoteStatus,
-      quoteAmountAoa: typeof body.quoteAmountAoa === 'number' && body.quoteAmountAoa >= 0 ? body.quoteAmountAoa : prev?.quoteAmountAoa,
+      quoteAmountAoa: typeof body.quoteAmountAoa === 'number' && Number.isFinite(body.quoteAmountAoa) && body.quoteAmountAoa >= 0 ? body.quoteAmountAoa : prev?.quoteAmountAoa,
       createdAtIso: prev?.createdAtIso || new Date().toISOString(),
       updatedAtIso: new Date().toISOString(),
     };
@@ -701,6 +1071,10 @@ async function startServer() {
   // Admin dynamic sitemap sync for published blog articles
   app.post('/api/admin/seo-sync', async (req: Request, res: Response) => {
     if (!(await verifyAdminBearer(req, res))) return;
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Payload inválido.' });
+      return;
+    }
     const body = req.body as { blogSlugs?: unknown };
     const slugs = Array.isArray(body.blogSlugs)
       ? body.blogSlugs
@@ -711,15 +1085,6 @@ async function startServer() {
     store.publishedBlogSlugs = Array.from(new Set(slugs));
     saveStore(store);
     res.json({ ok: true, count: store.publishedBlogSlugs.length });
-  });
-
-  // Security headers
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
-    next();
   });
 
   // Health
@@ -734,11 +1099,22 @@ async function startServer() {
       res.status(429).json({ error: 'Demasiados pedidos. Aguarde um minuto antes de tentar novamente.' });
       return;
     }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Pedido inválido.' });
+      return;
+    }
 
     const body = req.body as Record<string, unknown>;
     if (body.honeypot && String(body.honeypot).trim().length > 0) {
       res.status(400).json({ error: 'Pedido inválido.' });
       return;
+    }
+    if (typeof body.formLoadedAt === 'number' && Number.isFinite(body.formLoadedAt)) {
+      const dwellMs = Date.now() - body.formLoadedAt;
+      if (dwellMs < 1200) {
+        res.status(400).json({ error: 'Envio demasiado rápido. Verifique os dados e tente novamente.' });
+        return;
+      }
     }
 
     const fullName = sanitizeText(body.fullName, 120);
@@ -748,10 +1124,34 @@ async function startServer() {
     const problemDescription = sanitizeText(body.problemDescription, 2000);
     const preferredDate = sanitizeText(body.preferredDate, 32);
     const consentAccepted = body.consentAccepted === true;
+    const rawMode = sanitizeText(body.serviceMode, 20);
+    const rawPeriod = sanitizeText(body.preferredPeriod, 20);
+    const rawClientType = sanitizeText(body.clientType, 20);
 
-    if (fullName.length < 2 || phone.length < 6 || !email.includes('@') || equipmentName.length < 2 || problemDescription.length < 5 || !preferredDate || !consentAccepted) {
+    if (rawMode && rawMode !== 'domicilio' && rawMode !== 'oficina' && rawMode !== 'empresa') {
+      res.status(400).json({ error: 'Modalidade de atendimento inválida.' });
+      return;
+    }
+    if (rawPeriod && rawPeriod !== 'manha' && rawPeriod !== 'tarde' && rawPeriod !== 'flexivel') {
+      res.status(400).json({ error: 'Período preferido inválido.' });
+      return;
+    }
+    if (rawClientType && rawClientType !== 'particular' && rawClientType !== 'empresa') {
+      res.status(400).json({ error: 'Tipo de cliente inválido.' });
+      return;
+    }
+
+    if (
+      fullName.length < 2 ||
+      digitsOnly(phone).length < 6 ||
+      !EMAIL_REGEX.test(email) ||
+      equipmentName.length < 2 ||
+      problemDescription.length < 5 ||
+      !ISO_DATE_REGEX.test(preferredDate) ||
+      !consentAccepted
+    ) {
       res.status(400).json({
-        error: 'Preencha todos os campos obrigatórios e aceite a Política de Privacidade.',
+        error: 'Preencha todos os campos obrigatórios com formato válido e aceite a Política de Privacidade.',
       });
       return;
     }
@@ -763,7 +1163,7 @@ async function startServer() {
       phone,
       whatsapp: sanitizeText(body.whatsapp, 32),
       email,
-      clientType: body.clientType === 'empresa' ? 'empresa' : 'particular',
+      clientType: rawClientType === 'empresa' ? 'empresa' : 'particular',
       companyName: sanitizeText(body.companyName, 150),
       equipmentSlug: sanitizeText(body.equipmentSlug, 100),
       equipmentName,
@@ -774,13 +1174,13 @@ async function startServer() {
       problemDescription,
       attachmentNames: Array.isArray(body.attachmentNames) ? (body.attachmentNames as string[]) : [],
       attachmentUrls: Array.isArray(body.attachmentUrls) ? (body.attachmentUrls as string[]) : [],
-      serviceMode: (body.serviceMode as 'domicilio' | 'oficina' | 'empresa') || 'oficina',
+      serviceMode: (rawMode as 'domicilio' | 'oficina' | 'empresa') || 'oficina',
       province: sanitizeText(body.province, 80),
       municipality: sanitizeText(body.municipality, 80),
       neighborhood: sanitizeText(body.neighborhood, 100),
       address: sanitizeText(body.address, 300),
       preferredDate,
-      preferredPeriod: (body.preferredPeriod as 'manha' | 'tarde' | 'flexivel') || 'flexivel',
+      preferredPeriod: (rawPeriod as 'manha' | 'tarde' | 'flexivel') || 'flexivel',
       notes: sanitizeText(body.notes, 1000),
       consentAccepted,
     });
@@ -790,12 +1190,17 @@ async function startServer() {
       deduplicated: result.deduplicated,
       requestCode: result.record.requestCode,
       status: result.record.status,
-      record: result.record,
     });
   });
 
-  // Mark request as synced when authenticated client already wrote directly to Firestore
-  app.post('/api/erp/requests/confirm-client-sync', (req: Request, res: Response) => {
+  // Mark request as synced when authenticated verified client already wrote directly to Firestore
+  app.post('/api/erp/requests/confirm-client-sync', async (req: Request, res: Response) => {
+    const verifiedUser = await verifyVerifiedUserBearer(req, res);
+    if (!verifiedUser) return;
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Payload inválido.' });
+      return;
+    }
     const body = req.body as { idempotencyKey?: string; requestCode?: string };
     const key = sanitizeText(body.idempotencyKey, 128);
     const code = sanitizeText(body.requestCode, 40).toUpperCase();
@@ -810,6 +1215,14 @@ async function startServer() {
       res.status(404).json({ error: 'Registo não encontrado.' });
       return;
     }
+    if (
+      verifiedUser.email &&
+      target.email &&
+      target.email.toLowerCase() !== verifiedUser.email.toLowerCase()
+    ) {
+      res.status(403).json({ error: 'Não autorizado a confirmar este registo.' });
+      return;
+    }
     target.syncedToFirestore = true;
     saveStore(store);
     res.json({ ok: true });
@@ -817,41 +1230,75 @@ async function startServer() {
 
   // Guest status lookup by unique requestCode + phone (without exposing private PII)
   app.post('/api/erp/track', (req: Request, res: Response) => {
+    setNoStoreHeaders(res);
     const ip = req.ip || 'unknown';
+    const trackLockKey = `track-fail:${ip}`;
+    const lockSec = isAuthLockedOut(trackLockKey);
+    if (lockSec > 0) {
+      res.setHeader('Retry-After', String(lockSec));
+      res.status(429).json({ error: 'Demasiadas tentativas sem sucesso. Aguarde alguns minutos.' });
+      return;
+    }
     if (!checkRateLimit(`track:${ip}`, 15, 60_000)) {
       res.status(429).json({ error: 'Demasiadas consultas. Aguarde um minuto.' });
+      return;
+    }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Consulta inválida.' });
       return;
     }
     const body = req.body as { requestCode?: string; phone?: string };
     const code = sanitizeText(body.requestCode, 40).toUpperCase();
     const phoneInputDigits = digitsOnly(sanitizeText(body.phone, 32));
-    if (!code || phoneInputDigits.length < 6) {
+    if (!code || !/^[A-Z0-9-]{4,40}$/.test(code) || phoneInputDigits.length < 6) {
       res.status(400).json({ error: 'Indique o código do pedido e pelo menos 6 dígitos do telefone.' });
       return;
     }
+
+    const inputHash6 = hashPhoneDigits(phoneInputDigits.slice(-6));
+    const inputHash9 = hashPhoneDigits(phoneInputDigits.slice(-9));
 
     const mirror = store.statusMirror[code];
     const fallbackIntake = !mirror
       ? store.intakeQueue.find((r) => r.requestCode.toUpperCase() === code)
       : undefined;
 
-    const storedDigits = mirror?.phoneDigits || (fallbackIntake ? digitsOnly(fallbackIntake.phone) : '');
-    if (!storedDigits) {
+    if (!mirror && !fallbackIntake) {
+      recordAuthFailure(trackLockKey, 6, 3 * 60_000);
       res.status(404).json({ error: 'Pedido não encontrado. Confirme o código AT-XXXX.' });
       return;
     }
 
-    const inputSuffix = phoneInputDigits.slice(-9);
-    const storedSuffix = storedDigits.slice(-9);
-    const matches =
-      storedDigits === phoneInputDigits ||
-      storedSuffix.endsWith(phoneInputDigits.slice(-6)) ||
-      inputSuffix.endsWith(storedDigits.slice(-6));
+    let matches = false;
+    if (mirror) {
+      if (mirror.phoneHash6 && safeTimingEqualHex(mirror.phoneHash6, inputHash6)) {
+        matches = true;
+      } else if (mirror.phoneHash9 && safeTimingEqualHex(mirror.phoneHash9, inputHash9)) {
+        matches = true;
+      } else if (mirror.phoneDigits) {
+        const storedDigits = mirror.phoneDigits;
+        const storedHash6 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-6)) : '';
+        const storedHash9 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-9)) : '';
+        matches =
+          safeTimingEqualHex(storedHash6, inputHash6) ||
+          safeTimingEqualHex(storedHash9, inputHash9);
+      }
+    } else if (fallbackIntake) {
+      const storedDigits = digitsOnly(fallbackIntake.phone);
+      const storedHash6 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-6)) : '';
+      const storedHash9 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-9)) : '';
+      matches =
+        safeTimingEqualHex(storedHash6, inputHash6) ||
+        safeTimingEqualHex(storedHash9, inputHash9);
+    }
 
     if (!matches) {
+      recordAuthFailure(trackLockKey, 6, 3 * 60_000);
       res.status(404).json({ error: 'Código e telefone não correspondem a um pedido registado.' });
       return;
     }
+
+    clearAuthFailures(trackLockKey);
 
     if (mirror) {
       res.json({
@@ -897,7 +1344,12 @@ async function startServer() {
 
   app.post('/api/erp/intake/:id/mark-synced', async (req: Request, res: Response) => {
     if (!(await verifyAdminBearer(req, res))) return;
-    const target = store.intakeQueue.find((r) => r.id === req.params.id);
+    const id = sanitizeText(req.params.id, 64);
+    if (!/^req_[a-z0-9]+$/i.test(id)) {
+      res.status(400).json({ error: 'Identificador inválido.' });
+      return;
+    }
+    const target = store.intakeQueue.find((r) => r.id === id);
     if (!target) {
       res.status(404).json({ error: 'Registo não encontrado.' });
       return;
@@ -915,8 +1367,13 @@ async function startServer() {
 
   app.delete('/api/contact/:id', async (req: Request, res: Response) => {
     if (!(await verifyAdminBearer(req, res))) return;
+    const id = sanitizeText(req.params.id, 40);
+    if (!/^MSG-[A-Z0-9]+$/i.test(id)) {
+      res.status(400).json({ error: 'Identificador de mensagem inválido.' });
+      return;
+    }
     const before = store.contactMessages.length;
-    store.contactMessages = store.contactMessages.filter((m) => m.id !== req.params.id);
+    store.contactMessages = store.contactMessages.filter((m) => m.id !== id);
     if (store.contactMessages.length === before) {
       res.status(404).json({ error: 'Mensagem não encontrada.' });
       return;
@@ -931,25 +1388,48 @@ async function startServer() {
       res.status(429).json({ error: 'Demasiados envios. Aguarde um momento.' });
       return;
     }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Envio inválido.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     if (body.honeypot && String(body.honeypot).trim().length > 0) {
       res.status(400).json({ error: 'Envio bloqueado.' });
       return;
+    }
+    if (typeof body.formLoadedAt === 'number' && Number.isFinite(body.formLoadedAt)) {
+      const dwellMs = Date.now() - body.formLoadedAt;
+      if (dwellMs < 1200) {
+        res.status(400).json({ error: 'Envio demasiado rápido. Aguarde um segundo e tente novamente.' });
+        return;
+      }
     }
     const name = sanitizeText(body.name, 120);
     const contact = sanitizeText(body.contact, 120);
     const subject = sanitizeText(body.subject, 160);
     const message = sanitizeText(body.message, 2000);
     const consent = body.consent === true;
+    const idempotencyKey = sanitizeText(body.idempotencyKey, 128);
 
     if (name.length < 2 || contact.length < 5 || message.length < 5 || !consent) {
       res.status(400).json({ error: 'Complete todos os campos e aceite o consentimento de dados.' });
       return;
     }
 
+    if (idempotencyKey) {
+      const existing = store.contactMessages.find(
+        (m) => (m as { idempotencyKey?: string }).idempotencyKey === idempotencyKey
+      );
+      if (existing) {
+        res.status(200).json({ ok: true, protocol: existing.id, deduplicated: true });
+        return;
+      }
+    }
+
     const msgId = `MSG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const msgRecord = {
       id: msgId,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       name,
       contact,
       subject,
@@ -964,10 +1444,25 @@ async function startServer() {
 
   // Metrics tracking (real aggregated operational data)
   app.post('/api/metrics/track', (req: Request, res: Response) => {
+    const ip = req.ip || 'unknown';
+    if (!checkRateLimit(`metrics:${ip}`, 120, 60_000)) {
+      res.status(429).json({ error: 'Limite de métricas atingido.' });
+      return;
+    }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Evento inválido.' });
+      return;
+    }
     const body = req.body as Record<string, unknown>;
     const event = sanitizeText(body.event, 40);
-    const pathUrl = sanitizeText(body.path, 160);
-    const equipmentSlug = sanitizeText(body.equipmentSlug, 100);
+    if (event !== 'pageview' && event !== 'whatsapp_click' && event !== 'ai_session') {
+      res.status(400).json({ error: 'Tipo de evento inválido.' });
+      return;
+    }
+    const rawPath = sanitizeText(body.path, 160);
+    const pathUrl = rawPath.startsWith('/') ? rawPath.split('?')[0] : '/';
+    const rawSlug = sanitizeText(body.equipmentSlug, 100);
+    const equipmentSlug = /^[a-z0-9-]{2,100}$/i.test(rawSlug) ? rawSlug : '';
     const visitorId = sanitizeText(body.visitorId, 80);
 
     if (visitorId) {
@@ -1018,25 +1513,39 @@ async function startServer() {
       res.status(429).json({ error: 'Limite temporário de mensagens atingido. Aguarde um minuto.' });
       return;
     }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Pedido inválido.' });
+      return;
+    }
 
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: 'O serviço de inteligência artificial não está configurado no servidor (GEMINI_API_KEY em falta).',
+        error: 'O serviço de inteligência artificial não está configurado no servidor.',
       });
       return;
     }
 
     try {
       const body = req.body as {
-        messages?: { role: 'user' | 'model'; text: string }[];
-        currentPath?: string;
+        messages?: unknown[];
+        currentPath?: unknown;
       };
-      const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
+      const rawMessages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
+      const messages = rawMessages
+        .filter((m): m is { role?: unknown; text?: unknown } => isPlainObject(m) && typeof m.text === 'string')
+        .map((m) => ({
+          role: m.role === 'model' ? ('model' as const) : ('user' as const),
+          text: sanitizeText(m.text, 2000),
+        }))
+        .filter((m) => m.text.length > 0);
       if (messages.length === 0) {
         res.status(400).json({ error: 'Mensagem vazia.' });
         return;
       }
+
+      const rawCurrentPath = sanitizeText(body.currentPath, 120);
+      const safeCurrentPath = rawCurrentPath.startsWith('/') ? rawCurrentPath.split('?')[0] : '/';
 
       const systemInstruction = `És o Assistente Técnico e Comercial IA oficial da AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), localizada em Golf 2, Rua dos Príncipes, Luanda, Angola (WhatsApp +244 930 372 597, email geral@amatec.ao, desde 2019, NIF 5001399837).
 Responde sempre em Português de Angola claro, educado, técnico e objectivo.
@@ -1044,11 +1553,11 @@ As tuas 3 funções principais são:
 1. Analisar o problema relatado pelo visitante, pesquisar o equipamento/serviço no catálogo oficial usando 'searchEquipmentCatalog' e orientar sobre segurança eléctrica e se o atendimento é ao domicílio, oficina ou empresa.
 2. Nunca afirmar que todos os modelos/marcas têm reparação garantida: explicar sempre que a disponibilidade depende da avaliação técnica e que o orçamento é apresentado antes da execução.
 3. Recolher de forma natural os dados do cliente quando este quiser agendar ou pedir assistência (nome completo, telefone/WhatsApp, email, particular ou empresa, equipamento, descrição da avaria, modalidade domicilio/oficina/empresa, município/bairro em Luanda, data YYYY-MM-DD, período manha/tarde/flexivel e confirmação expressa de consentimento dos dados) e elevar o pedido directamente para o ERP usando 'elevateRequestToErp'.
-Página actual do visitante: ${sanitizeText(body.currentPath, 120) || '/'}`;
+Página actual do visitante: ${safeCurrentPath}`;
 
       const contents: Content[] = messages.map((m) => ({
-        role: m.role === 'model' ? 'model' : 'user',
-        parts: [{ text: sanitizeText(m.text, 2000) }],
+        role: m.role,
+        parts: [{ text: m.text }],
       }));
 
       const tools = [{ functionDeclarations: [searchCatalogTool, elevateRequestToErpTool] }];
@@ -1157,19 +1666,24 @@ Página actual do visitante: ${sanitizeText(body.currentPath, 120) || '/'}`;
         });
       }
 
+      const createdItem = createdRequests[0]
+        ? {
+            requestCode: createdRequests[0].requestCode,
+            equipmentName: createdRequests[0].equipmentName,
+            status: createdRequests[0].status,
+          }
+        : null;
+
       res.json({
         ok: true,
         reply: response.text || 'Como posso ajudar com o seu equipamento hoje?',
-        createdRequest: createdRequests[0] || null,
+        createdRequest: createdItem,
         suggestedLinks,
       });
-    } catch (err) {
-      console.error('Erro no Agente IA Ama Tec:', err);
+    } catch {
+      console.error('Erro no Agente IA Ama Tec.');
       res.status(500).json({
-        error:
-          err instanceof Error
-            ? `Não foi possível processar a análise IA neste momento (${err.message}).`
-            : 'Erro ao comunicar com o assistente técnico IA.',
+        error: 'Não foi possível processar a análise IA neste momento.',
       });
     }
   });
@@ -1177,11 +1691,19 @@ Página actual do visitante: ${sanitizeText(body.currentPath, 120) || '/'}`;
   // Sitemap XML & Robots.txt (canonical https://amatec.ao or configured APP_URL)
   const getCanonicalBase = () => {
     const raw = (process.env.APP_URL || '').trim();
-    if (raw && raw.startsWith('http') && !raw.includes('MY_APP_URL')) {
+    if (raw && isSafeExternalHttpsUrl(raw) && !raw.includes('MY_APP_URL')) {
       return raw.replace(/\/$/, '');
     }
     return 'https://amatec.ao';
   };
+
+  const escapeXml = (str: string) =>
+    str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
 
   app.get('/robots.txt', (_req: Request, res: Response) => {
     const base = getCanonicalBase();
@@ -1215,7 +1737,9 @@ Página actual do visitante: ${sanitizeText(body.currentPath, 120) || '/'}`;
       '/politica-de-privacidade',
       '/portal-cliente',
     ];
-    const blogRoutes = store.publishedBlogSlugs.map((slug) => `/blog/${slug}`);
+    const blogRoutes = store.publishedBlogSlugs
+      .filter((slug) => /^[a-z0-9_-]{3,128}$/.test(slug))
+      .map((slug) => `/blog/${slug}`);
     const allUrls = Array.from(
       new Set([
         ...staticRoutes,
@@ -1225,10 +1749,14 @@ Página actual do visitante: ${sanitizeText(body.currentPath, 120) || '/'}`;
       ])
     );
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allUrls
-      .map((u) => `  <url><loc>${base}${u}</loc><changefreq>weekly</changefreq></url>`)
+      .map((u) => `  <url><loc>${escapeXml(`${base}${u}`)}</loc><changefreq>weekly</changefreq></url>`)
       .join('\n')}\n</urlset>`;
     res.type('application/xml');
     res.send(xml);
+  });
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Endpoint não encontrado.' });
   });
 
   // Vite integration in development / static dist in production
@@ -1241,7 +1769,7 @@ Página actual do visitante: ${sanitizeText(body.currentPath, 120) || '/'}`;
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('/{*splat}', (_req: Request, res: Response) => {
+    app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

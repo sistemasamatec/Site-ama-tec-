@@ -6,7 +6,10 @@ import { BlogArticleSkeleton, BlogPostsSkeleton, SkeletonImage } from '../compon
 import { BLOG_CATEGORIES, DEFAULT_BLOG_POSTS } from '../data/defaultContent';
 import { subscribePublicBlog } from '../lib/erpService';
 import { isSafeImageUrl } from '../lib/mediaHelpers';
+import { readSwrCache, writeSwrCache } from '../lib/swrCache';
 import type { BlogPostRecord } from '../types/erp';
+
+const BLOG_SWR_KEY = 'public_blog_all';
 
 function renderArticleBody(content: string) {
   const blocks = content.split(/\n{2,}/);
@@ -40,8 +43,10 @@ function renderArticleBody(content: string) {
 
 export function BlogPage() {
   const { slug } = useParams<{ slug?: string }>();
-  const [posts, setPosts] = useState<BlogPostRecord[]>(DEFAULT_BLOG_POSTS);
-  const [loaded, setLoaded] = useState(false);
+  const [posts, setPosts] = useState<BlogPostRecord[]>(() => {
+    return readSwrCache<BlogPostRecord[]>(BLOG_SWR_KEY) || DEFAULT_BLOG_POSTS;
+  });
+  const [loaded, setLoaded] = useState(() => Boolean(readSwrCache<BlogPostRecord[]>(BLOG_SWR_KEY)));
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
   const [copied, setCopied] = useState(false);
 
@@ -50,6 +55,7 @@ export function BlogPage() {
     const unsub = subscribePublicBlog((remote) => {
       if (remote.length > 0) {
         setPosts(remote);
+        writeSwrCache(BLOG_SWR_KEY, remote);
       }
       setLoaded(true);
     });

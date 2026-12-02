@@ -5,17 +5,25 @@ import { SEOHead } from '../components/SEOHead';
 import { ResultsCasesSkeleton } from '../components/Skeleton';
 import { AMA_TEC_INFO, DEFAULT_PORTFOLIO_ITEMS } from '../data/defaultContent';
 import { subscribePublicPortfolio } from '../lib/erpService';
+import { readSwrCache, writeSwrCache } from '../lib/swrCache';
 import type { PortfolioItemRecord } from '../types/erp';
 
+const RESULTS_PORTFOLIO_SWR_KEY = 'public_portfolio_all';
+
 export function ResultsPage() {
-  const [cases, setCases] = useState<PortfolioItemRecord[]>(DEFAULT_PORTFOLIO_ITEMS);
-  const [loaded, setLoaded] = useState(false);
+  const [cases, setCases] = useState<PortfolioItemRecord[]>(() => {
+    return readSwrCache<PortfolioItemRecord[]>(RESULTS_PORTFOLIO_SWR_KEY) || DEFAULT_PORTFOLIO_ITEMS;
+  });
+  const [loaded, setLoaded] = useState(() =>
+    Boolean(readSwrCache<PortfolioItemRecord[]>(RESULTS_PORTFOLIO_SWR_KEY))
+  );
 
   useEffect(() => {
     const fallbackTimer = window.setTimeout(() => setLoaded(true), 1200);
     const unsub = subscribePublicPortfolio((remote) => {
       if (remote.length > 0) {
         setCases(remote);
+        writeSwrCache(RESULTS_PORTFOLIO_SWR_KEY, remote);
       }
       setLoaded(true);
     });

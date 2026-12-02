@@ -3,7 +3,10 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db, isBootstrappedAdminEmail } from '../lib/firebase';
 import { DEFAULT_SITE_SETTINGS } from '../data/defaultContent';
+import { readSwrCache, writeSwrCache } from '../lib/swrCache';
 import type { SiteSettingsRecord } from '../types/erp';
+
+const SETTINGS_SWR_KEY = 'site_settings_general';
 
 interface AppContextValue {
   user: User | null;
@@ -34,7 +37,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [settings, setSettings] = useState<SiteSettingsRecord>(DEFAULT_SITE_SETTINGS);
+  const [settings, setSettings] = useState<SiteSettingsRecord>(() => ({
+    ...DEFAULT_SITE_SETTINGS,
+    ...(readSwrCache<SiteSettingsRecord>(SETTINGS_SWR_KEY) || {}),
+  }));
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   useEffect(() => {
@@ -70,11 +76,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       doc(db, 'site_settings', 'general'),
       (snap) => {
         if (snap.exists()) {
-          setSettings({ ...DEFAULT_SITE_SETTINGS, ...(snap.data() as SiteSettingsRecord) });
+          const merged = { ...DEFAULT_SITE_SETTINGS, ...(snap.data() as SiteSettingsRecord) };
+          setSettings(merged);
+          writeSwrCache(SETTINGS_SWR_KEY, merged);
         }
       },
       () => {
-        setSettings(DEFAULT_SITE_SETTINGS);
+        // Keep stale cached settings or defaults when offline
       }
     );
     return () => unsub();

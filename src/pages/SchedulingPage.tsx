@@ -27,6 +27,7 @@ export function SchedulingPage() {
 
   const { user, settings } = useAppContext();
 
+  const [formLoadedAt] = useState(() => Date.now());
   const [idempotencyKey] = useState(() =>
     typeof crypto !== 'undefined' && crypto.randomUUID
       ? crypto.randomUUID().replace(/-/g, '')
@@ -222,6 +223,7 @@ export function SchedulingPage() {
           notes: notes.trim(),
           consentAccepted: true,
           honeypot,
+          formLoadedAt,
         }),
       });
 
@@ -280,9 +282,13 @@ export function SchedulingPage() {
           status: 'Pendente de confirmação',
           consentAccepted: true,
         });
+        const idToken = await user.getIdToken();
         void fetch('/api/erp/requests/confirm-client-sync', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
           body: JSON.stringify({ idempotencyKey, requestCode: apiData.requestCode }),
         }).catch(() => undefined);
         syncedToPortal = true;

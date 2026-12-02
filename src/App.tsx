@@ -1,22 +1,48 @@
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
+import { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { MotionConfig } from 'motion/react';
 import { AppProvider } from './context/AppContext';
+import { ToastProvider } from './context/ToastContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
+import { CommandMenu } from './components/CommandMenu';
+import { PredictiveBackHandler } from './components/PredictiveBackHandler';
+import { SmartLink } from './components/SmartLink';
+import { Skeleton } from './components/Skeleton';
+import { prefetchCoreRoutesIdle } from './lib/routePrefetch';
 import { HomePage } from './pages/HomePage';
-import { AboutPage } from './pages/AboutPage';
-import { ServicesPage } from './pages/ServicesPage';
-import { ServiceDetailPage } from './pages/ServiceDetailPage';
-import { EquipmentCatalogPage } from './pages/EquipmentCatalogPage';
-import { EquipmentDetailPage } from './pages/EquipmentDetailPage';
-import { SchedulingPage } from './pages/SchedulingPage';
-import { HowItWorksPage } from './pages/HowItWorksPage';
-import { PortfolioPage } from './pages/PortfolioPage';
-import { ResultsPage } from './pages/ResultsPage';
-import { BlogPage } from './pages/BlogPage';
-import { ContactPage } from './pages/ContactPage';
-import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
-import { ClientPortalPage } from './pages/ClientPortalPage';
-import { ErpAdminPage } from './pages/ErpAdminPage';
+
+const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+const ServicesPage = lazy(() => import('./pages/ServicesPage').then((m) => ({ default: m.ServicesPage })));
+const ServiceDetailPage = lazy(() => import('./pages/ServiceDetailPage').then((m) => ({ default: m.ServiceDetailPage })));
+const EquipmentCatalogPage = lazy(() => import('./pages/EquipmentCatalogPage').then((m) => ({ default: m.EquipmentCatalogPage })));
+const EquipmentDetailPage = lazy(() => import('./pages/EquipmentDetailPage').then((m) => ({ default: m.EquipmentDetailPage })));
+const SchedulingPage = lazy(() => import('./pages/SchedulingPage').then((m) => ({ default: m.SchedulingPage })));
+const HowItWorksPage = lazy(() => import('./pages/HowItWorksPage').then((m) => ({ default: m.HowItWorksPage })));
+const PortfolioPage = lazy(() => import('./pages/PortfolioPage').then((m) => ({ default: m.PortfolioPage })));
+const ResultsPage = lazy(() => import('./pages/ResultsPage').then((m) => ({ default: m.ResultsPage })));
+const BlogPage = lazy(() => import('./pages/BlogPage').then((m) => ({ default: m.BlogPage })));
+const ContactPage = lazy(() => import('./pages/ContactPage').then((m) => ({ default: m.ContactPage })));
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage').then((m) => ({ default: m.ClientPortalPage })));
+const ErpAdminPage = lazy(() => import('./pages/ErpAdminPage').then((m) => ({ default: m.ErpAdminPage })));
+
+function RouteLoadingFallback() {
+  return (
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12 space-y-6" aria-busy="true">
+      <div className="space-y-3">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-10 w-96 max-w-full" />
+        <Skeleton className="h-4 w-full max-w-2xl" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <Skeleton className="h-56 w-full squircle-lg" />
+        <Skeleton className="h-56 w-full squircle-lg" />
+        <Skeleton className="h-56 w-full squircle-lg" />
+      </div>
+    </div>
+  );
+}
 
 function NotFoundPage() {
   return (
@@ -25,48 +51,60 @@ function NotFoundPage() {
       <p className="text-sm text-slate-600">
         O endereço solicitado não existe ou foi actualizado.
       </p>
-      <Link
+      <SmartLink
         to="/"
-        className="inline-block px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold"
+        className="inline-block px-5 py-2.5 squircle-md bg-[#0B1F3A] text-white text-sm font-semibold"
       >
         Voltar à página inicial
-      </Link>
+      </SmartLink>
     </div>
   );
 }
 
 export default function App() {
+  useEffect(() => {
+    prefetchCoreRoutesIdle();
+  }, []);
+
   return (
     <ErrorBoundary>
-      <AppProvider>
-        <BrowserRouter>
-          <Layout>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/sobre-nos" element={<AboutPage />} />
-              <Route path="/servicos" element={<ServicesPage />} />
-              <Route path="/servicos/:slug" element={<ServiceDetailPage />} />
-              <Route path="/equipamentos" element={<EquipmentCatalogPage />} />
-              <Route path="/equipamentos/:slug" element={<EquipmentDetailPage />} />
-              <Route path="/agendamento" element={<SchedulingPage />} />
-              <Route path="/como-funciona" element={<HowItWorksPage />} />
-              <Route path="/portfolio" element={<PortfolioPage />} />
-              <Route path="/resultados" element={<ResultsPage />} />
-              <Route path="/blog" element={<BlogPage />} />
-              <Route path="/blog/:slug" element={<BlogPage />} />
-              <Route path="/contactos" element={<ContactPage />} />
-              <Route path="/politica-de-privacidade" element={<PrivacyPolicyPage />} />
-              <Route path="/portal-cliente" element={<ClientPortalPage />} />
-              <Route path="/erp-admin" element={<ErpAdminPage />} />
-              <Route path="/admin" element={<ErpAdminPage />} />
-              <Route path="/admin/login" element={<ErpAdminPage />} />
-              <Route path="/login-admin" element={<ErpAdminPage />} />
-              <Route path="/login" element={<ErpAdminPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </Layout>
-        </BrowserRouter>
-      </AppProvider>
+      <MotionConfig reducedMotion="user">
+        <ToastProvider>
+          <AppProvider>
+            <BrowserRouter>
+              <PredictiveBackHandler />
+              <CommandMenu />
+              <Layout>
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <Routes>
+                    <Route path="/" element={<HomePage />} />
+                    <Route path="/sobre-nos" element={<AboutPage />} />
+                    <Route path="/servicos" element={<ServicesPage />} />
+                    <Route path="/servicos/:slug" element={<ServiceDetailPage />} />
+                    <Route path="/equipamentos" element={<EquipmentCatalogPage />} />
+                    <Route path="/equipamentos/:slug" element={<EquipmentDetailPage />} />
+                    <Route path="/agendamento" element={<SchedulingPage />} />
+                    <Route path="/como-funciona" element={<HowItWorksPage />} />
+                    <Route path="/portfolio" element={<PortfolioPage />} />
+                    <Route path="/resultados" element={<ResultsPage />} />
+                    <Route path="/blog" element={<BlogPage />} />
+                    <Route path="/blog/:slug" element={<BlogPage />} />
+                    <Route path="/contactos" element={<ContactPage />} />
+                    <Route path="/politica-de-privacidade" element={<PrivacyPolicyPage />} />
+                    <Route path="/portal-cliente" element={<ClientPortalPage />} />
+                    <Route path="/erp-admin" element={<ErpAdminPage />} />
+                    <Route path="/admin" element={<ErpAdminPage />} />
+                    <Route path="/admin/login" element={<ErpAdminPage />} />
+                    <Route path="/login-admin" element={<ErpAdminPage />} />
+                    <Route path="/login" element={<ErpAdminPage />} />
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Routes>
+                </Suspense>
+              </Layout>
+            </BrowserRouter>
+          </AppProvider>
+        </ToastProvider>
+      </MotionConfig>
     </ErrorBoundary>
   );
 }

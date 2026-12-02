@@ -106,7 +106,7 @@ export function EquipmentDetailPage() {
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <a
-                href={`https://wa.me/${settings.whatsappNumber}?text=${encodeURIComponent(
+                href={`https://wa.me/${settings.whatsappNumber.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
                   `Olá Ama Tec, gostaria de solicitar assistência técnica para: ${equipment.name}.`
                 )}`}
                 target="_blank"

@@ -5,17 +5,25 @@ import { SEOHead } from '../components/SEOHead';
 import { PortfolioCardsSkeleton, SkeletonImage } from '../components/Skeleton';
 import { DEFAULT_PORTFOLIO_ITEMS } from '../data/defaultContent';
 import { subscribePublicPortfolio } from '../lib/erpService';
+import { readSwrCache, writeSwrCache } from '../lib/swrCache';
 import type { PortfolioItemRecord } from '../types/erp';
 
+const PORTFOLIO_SWR_KEY = 'public_portfolio_all';
+
 export function PortfolioPage() {
-  const [items, setItems] = useState<PortfolioItemRecord[]>(DEFAULT_PORTFOLIO_ITEMS);
-  const [loaded, setLoaded] = useState(false);
+  const [items, setItems] = useState<PortfolioItemRecord[]>(() => {
+    return readSwrCache<PortfolioItemRecord[]>(PORTFOLIO_SWR_KEY) || DEFAULT_PORTFOLIO_ITEMS;
+  });
+  const [loaded, setLoaded] = useState(() =>
+    Boolean(readSwrCache<PortfolioItemRecord[]>(PORTFOLIO_SWR_KEY))
+  );
 
   useEffect(() => {
     const fallbackTimer = window.setTimeout(() => setLoaded(true), 1200);
     const unsub = subscribePublicPortfolio((remote) => {
       if (remote.length > 0) {
         setItems(remote);
+        writeSwrCache(PORTFOLIO_SWR_KEY, remote);
       }
       setLoaded(true);
     });

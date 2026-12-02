@@ -23,18 +23,27 @@ import { AMA_TEC_INFO, DEFAULT_PORTFOLIO_ITEMS, DEFAULT_SITE_SETTINGS } from '..
 import { useAppContext } from '../context/AppContext';
 import { subscribePublicPortfolio } from '../lib/erpService';
 import { isSafeImageUrl, resolveCategoryImage, resolveEquipmentImage } from '../lib/mediaHelpers';
+import { readSwrCache, writeSwrCache } from '../lib/swrCache';
 import type { PortfolioItemRecord } from '../types/erp';
+
+const HOME_PORTFOLIO_SWR_KEY = 'public_portfolio_showcase';
 
 export function HomePage() {
   const { settings, trackEvent } = useAppContext();
-  const [portfolioShowcase, setPortfolioShowcase] = useState<PortfolioItemRecord[]>(DEFAULT_PORTFOLIO_ITEMS);
-  const [portfolioLoaded, setPortfolioLoaded] = useState(false);
+  const [portfolioShowcase, setPortfolioShowcase] = useState<PortfolioItemRecord[]>(() => {
+    return readSwrCache<PortfolioItemRecord[]>(HOME_PORTFOLIO_SWR_KEY) || DEFAULT_PORTFOLIO_ITEMS;
+  });
+  const [portfolioLoaded, setPortfolioLoaded] = useState(() =>
+    Boolean(readSwrCache<PortfolioItemRecord[]>(HOME_PORTFOLIO_SWR_KEY))
+  );
 
   useEffect(() => {
     const fallbackTimer = window.setTimeout(() => setPortfolioLoaded(true), 1200);
     const unsub = subscribePublicPortfolio((remote) => {
       if (remote.length > 0) {
-        setPortfolioShowcase(remote.slice(0, 3));
+        const sliced = remote.slice(0, 3);
+        setPortfolioShowcase(sliced);
+        writeSwrCache(HOME_PORTFOLIO_SWR_KEY, sliced);
       }
       setPortfolioLoaded(true);
     });

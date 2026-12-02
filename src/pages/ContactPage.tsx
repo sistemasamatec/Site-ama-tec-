@@ -17,6 +17,12 @@ export function ContactPage() {
   const [sending, setSending] = useState(false);
   const [protocol, setProtocol] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [formLoadedAt] = useState(() => Date.now());
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `c_${Date.now()}_${Math.random().toString(36).slice(2)}`
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,7 +32,7 @@ export function ContactPage() {
       const res = await fetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, contact, subject, message, consent, honeypot }),
+        body: JSON.stringify({ name, contact, subject, message, consent, honeypot, idempotencyKey, formLoadedAt }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -37,6 +43,11 @@ export function ContactPage() {
       setContact('');
       setSubject('');
       setMessage('');
+      setIdempotencyKey(
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID().replace(/-/g, '')
+          : `c_${Date.now()}_${Math.random().toString(36).slice(2)}`
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro de comunicação.');
     } finally {

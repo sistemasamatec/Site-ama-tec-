@@ -10,6 +10,13 @@
   --color-amatec-surface: #F5F8FB;
 }
 
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -20,8 +27,132 @@
     font-family: var(--font-display);
     text-wrap: balance;
   }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    outline: 2px solid #F2B84B;
+    outline-offset: 2px;
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Hit slop: expands interactive tap target without affecting visual layout */
+.hit-slop {
+  position: relative;
+}
+.hit-slop::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.hit-slop-lg {
+  position: relative;
+}
+.hit-slop-lg::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+}
+
+/* Continuous corners (progressive squircle enhancement with smooth fallback) */
+.squircle-md {
+  border-radius: 0.75rem;
+}
+.squircle-lg {
+  border-radius: 1rem;
+}
+.squircle-xl {
+  border-radius: 1.25rem;
+}
+
+@supports (corner-shape: squircle) {
+  .squircle-md,
+  .squircle-lg,
+  .squircle-xl {
+    corner-shape: squircle;
+  }
+}
+
+/* Safe-area padding utilities */
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* View Transitions & Predictive Back directional motion */
+@keyframes amatec-vt-fade-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes amatec-vt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes amatec-vt-back-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes amatec-vt-back-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+}
+
+::view-transition-old(root) {
+  animation: 150ms cubic-bezier(0.16, 1, 0.3, 1) both amatec-vt-fade-out;
+}
+
+::view-transition-new(root) {
+  animation: 190ms cubic-bezier(0.16, 1, 0.3, 1) both amatec-vt-fade-in;
+}
+
+html[data-nav-direction="back"]::view-transition-old(root) {
+  animation: 160ms cubic-bezier(0.16, 1, 0.3, 1) both amatec-vt-back-out;
+}
+
+html[data-nav-direction="back"]::view-transition-new(root) {
+  animation: 200ms cubic-bezier(0.16, 1, 0.3, 1) both amatec-vt-back-in;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
 }

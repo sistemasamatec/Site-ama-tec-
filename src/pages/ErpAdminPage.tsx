@@ -32,6 +32,7 @@ import {
   WorkOrderCardsSkeleton,
 } from '../components/Skeleton';
 import { useAppContext } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 import { signInWithGoogle, signOutUser } from '../lib/firebase';
 import { EQUIPMENT_CATALOG } from '../data/catalog';
 import { isSafeImageUrl, parseEquipmentImagesMap, uploadAdminImageFile } from '../lib/mediaHelpers';
@@ -107,9 +108,18 @@ type AdminTab = 'requests' | 'orders' | 'clients' | 'content' | 'site_control' |
 
 export function ErpAdminPage() {
   const { user, authReady, isAdmin, settings } = useAppContext();
+  const { showToast } = useToast();
   const [tab, setTab] = useState<AdminTab>('requests');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authFailures, setAuthFailures] = useState(0);
+  const [authCooldownSec, setAuthCooldownSec] = useState(0);
+
+  useEffect(() => {
+    if (authCooldownSec <= 0) return;
+    const t = setTimeout(() => setAuthCooldownSec((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [authCooldownSec]);
 
   const [requests, setRequests] = useState<ServiceRequestRecord[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrderRecord[]>([]);
@@ -284,15 +294,22 @@ export function ErpAdminPage() {
   }, [authReady, user, isAdmin, blogPosts]);
 
   const handleGoogleAdminLogin = async () => {
+    if (authCooldownSec > 0) return;
     setAuthError(null);
     setAuthLoading(true);
     try {
       await signInWithGoogle();
-    } catch (err) {
+      setAuthFailures(0);
+    } catch {
+      const nextFailures = authFailures + 1;
+      setAuthFailures(nextFailures);
+      if (nextFailures >= 3) {
+        setAuthCooldownSec(15);
+      }
       setAuthError(
-        err instanceof Error
-          ? `Não foi possível iniciar sessão (${err.message}). Verifique se a janela Google não foi bloqueada.`
-          : 'Falha ao iniciar sessão administrativa.'
+        nextFailures >= 3
+          ? 'Demasiadas tentativas seguidas. Aguarde 15 segundos e verifique se a janela Google não foi bloqueada.'
+          : 'Não foi possível iniciar sessão. Verifique se a janela Google não foi bloqueada.'
       );
     } finally {
       setAuthLoading(false);
@@ -300,12 +317,19 @@ export function ErpAdminPage() {
   };
 
   const handleSwitchAccount = async () => {
+    if (authCooldownSec > 0) return;
     setAuthError(null);
     setAuthLoading(true);
     try {
       await signOutUser();
       await signInWithGoogle();
+      setAuthFailures(0);
     } catch {
+      const nextFailures = authFailures + 1;
+      setAuthFailures(nextFailures);
+      if (nextFailures >= 3) {
+        setAuthCooldownSec(15);
+      }
       setAuthError('Sessão encerrada. Clique novamente em Entrar com Google.');
     } finally {
       setAuthLoading(false);
@@ -353,32 +377,68 @@ export function ErpAdminPage() {
 
   const handleUpdateRequest = async (req: ServiceRequestRecord, nextStatus: ErpStatus) => {
     if (!user || !req.id) return;
-    const tech = techInputs[req.id] ?? req.assignedTechnician ?? '';
-    const propDate = proposedDates[req.id] ?? req.proposedDate ?? '';
-    await updateServiceRequestAdmin(
-      req.id,
-      {
+    const reqId = req.id;
+    const prevReq = req;
+    const tech = techInputs[reqId] ?? req.assignedTechnician ?? '';
+    const propDate = proposedDates[reqId] ?? req.proposedDate ?? '';
+
+    // Optimistic update
+    setRequests((curr) =>
+      curr.map((item) =>
+        item.id === reqId
+          ? { ...item, status: nextStatus, assignedTechnician: tech, proposedDate: propDate }
+          : item
+      )
+    );
+    setFeedback(`Pedido ${req.requestCode} actualizado para "${nextStatus}".`);
+
+    try {
+      await updateServiceRequestAdmin(
+        reqId,
+        {
+          status: nextStatus,
+          assignedTechnician: tech,
+          proposedDate: propDate,
+        },
+        user.uid,
+        user.email || '',
+        `Pedido ${req.requestCode} actualizado para "${nextStatus}".`
+      );
+      void syncStatusMirror({
+        requestCode: req.requestCode,
+        phone: req.phone,
+        equipmentName: req.equipmentName,
+        serviceMode: req.serviceMode,
+        preferredDate: req.preferredDate,
+        preferredPeriod: req.preferredPeriod,
         status: nextStatus,
         assignedTechnician: tech,
         proposedDate: propDate,
-      },
-      user.uid,
-      user.email || '',
-      `Pedido ${req.requestCode} actualizado para "${nextStatus}".`
-    );
-    void syncStatusMirror({
-      requestCode: req.requestCode,
-      phone: req.phone,
-      equipmentName: req.equipmentName,
-      serviceMode: req.serviceMode,
-      preferredDate: req.preferredDate,
-      preferredPeriod: req.preferredPeriod,
-      status: nextStatus,
-      assignedTechnician: tech,
-      proposedDate: propDate,
-      linkedWorkOrderCode: req.linkedWorkOrderCode,
-    });
-    setFeedback(`Pedido ${req.requestCode} actualizado para "${nextStatus}".`);
+        linkedWorkOrderCode: req.linkedWorkOrderCode,
+      });
+      showToast({
+        title: `Pedido ${req.requestCode}: ${nextStatus}`,
+        undoLabel: 'Anular',
+        onUndo: async () => {
+          setRequests((curr) => curr.map((item) => (item.id === reqId ? prevReq : item)));
+          await updateServiceRequestAdmin(
+            reqId,
+            {
+              status: prevReq.status,
+              assignedTechnician: prevReq.assignedTechnician || '',
+              proposedDate: prevReq.proposedDate || '',
+            },
+            user.uid,
+            user.email || '',
+            `Pedido ${req.requestCode} revertido para "${prevReq.status}".`
+          );
+          setFeedback(`Alteração ao pedido ${req.requestCode} anulada.`);
+        },
+      });
+    } catch {
+      setRequests((curr) => curr.map((item) => (item.id === reqId ? prevReq : item)));
+      showToast({ variant: 'error', title: `Falha ao actualizar pedido ${req.requestCode}` });
+    }
   };
 
   const handleConvertOs = async (req: ServiceRequestRecord) => {
@@ -398,6 +458,7 @@ export function ErpAdminPage() {
       quoteStatus: 'Pendente',
     });
     setFeedback(`Ordem de Serviço ${osNum} associada ao pedido ${req.requestCode}.`);
+    showToast({ title: `Ordem de Serviço ${osNum} criada` });
   };
 
   const handleUpdateWorkOrder = async (
@@ -406,20 +467,45 @@ export function ErpAdminPage() {
     successMsg: string
   ) => {
     if (!user || !os.id) return;
-    await updateWorkOrderAdmin(os.id, patch, user.uid, user.email || '');
-    const linkedReq = requests.find((r) => r.id === os.requestId);
-    if (linkedReq) {
-      void syncStatusMirror({
-        requestCode: linkedReq.requestCode,
-        phone: linkedReq.phone,
-        status: patch.status || linkedReq.status,
-        assignedTechnician: patch.assignedTechnician ?? os.assignedTechnician,
-        linkedWorkOrderCode: os.osNumber,
-        quoteStatus: patch.quoteStatus || os.quoteStatus,
-        quoteAmountAoa: patch.quoteAmountAoa ?? os.quoteAmountAoa,
-      });
-    }
+    const osId = os.id;
+    const prevOs = os;
+
+    // Optimistic update
+    setWorkOrders((curr) => curr.map((item) => (item.id === osId ? { ...item, ...patch } : item)));
     setFeedback(successMsg);
+
+    try {
+      await updateWorkOrderAdmin(osId, patch, user.uid, user.email || '');
+      const linkedReq = requests.find((r) => r.id === os.requestId);
+      if (linkedReq) {
+        void syncStatusMirror({
+          requestCode: linkedReq.requestCode,
+          phone: linkedReq.phone,
+          status: patch.status || linkedReq.status,
+          assignedTechnician: patch.assignedTechnician ?? os.assignedTechnician,
+          linkedWorkOrderCode: os.osNumber,
+          quoteStatus: patch.quoteStatus || os.quoteStatus,
+          quoteAmountAoa: patch.quoteAmountAoa ?? os.quoteAmountAoa,
+        });
+      }
+      showToast({
+        title: successMsg,
+        undoLabel: 'Anular',
+        onUndo: async () => {
+          setWorkOrders((curr) => curr.map((item) => (item.id === osId ? prevOs : item)));
+          const revertPatch: Partial<WorkOrderRecord> = {};
+          if (patch.status !== undefined) revertPatch.status = prevOs.status;
+          if (patch.assignedTechnician !== undefined) revertPatch.assignedTechnician = prevOs.assignedTechnician;
+          if (patch.quoteAmountAoa !== undefined) revertPatch.quoteAmountAoa = prevOs.quoteAmountAoa;
+          if (patch.quoteStatus !== undefined) revertPatch.quoteStatus = prevOs.quoteStatus;
+          await updateWorkOrderAdmin(osId, revertPatch, user.uid, user.email || '');
+          setFeedback(`Alteração na ${os.osNumber} anulada.`);
+        },
+      });
+    } catch {
+      setWorkOrders((curr) => curr.map((item) => (item.id === osId ? prevOs : item)));
+      showToast({ variant: 'error', title: `Falha ao actualizar ${os.osNumber}` });
+    }
   };
 
   const handleExportBackup = () => {
@@ -443,25 +529,153 @@ export function ErpAdminPage() {
     a.click();
     URL.revokeObjectURL(url);
     setFeedback('Backup completo do ERP transferido para o seu computador.');
+    showToast({ title: 'Backup ERP transferido' });
   };
 
-  const handleDeleteRequest = async (req: ServiceRequestRecord) => {
+  const handleDeleteRequest = (req: ServiceRequestRecord) => {
     if (!req.id) return;
-    await deleteServiceRequestAdmin(req.id);
+    const reqId = req.id;
+    const prevRequests = requests;
+    setRequests((curr) => curr.filter((r) => r.id !== reqId));
     setFeedback(`Pedido ${req.requestCode} removido.`);
+    showToast({
+      title: `Pedido ${req.requestCode} eliminado`,
+      undoLabel: 'Anular',
+      onUndo: () => {
+        setRequests(prevRequests);
+        setFeedback(`Remoção do pedido ${req.requestCode} anulada.`);
+      },
+      onCommit: async () => {
+        try {
+          await deleteServiceRequestAdmin(reqId);
+        } catch {
+          setRequests(prevRequests);
+          showToast({ variant: 'error', title: `Erro ao eliminar pedido ${req.requestCode}` });
+        }
+      },
+    });
   };
 
-  const handleDeleteContactMessage = async (id: string) => {
+  const handleDeleteContactMessage = (id: string) => {
     if (!user) return;
-    const token = await user.getIdToken();
-    const res = await fetch(`/api/contact/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
+    const prevMessages = contactMessages;
+    setContactMessages((prev) => prev.filter((m) => m.id !== id));
+    setFeedback(`Mensagem ${id} arquivada/removida.`);
+    showToast({
+      title: `Mensagem ${id} arquivada`,
+      undoLabel: 'Anular',
+      onUndo: () => {
+        setContactMessages(prevMessages);
+        setFeedback(`Arquivo da mensagem ${id} anulado.`);
+      },
+      onCommit: async () => {
+        try {
+          const token = await user.getIdToken();
+          const res = await fetch(`/api/contact/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) throw new Error('Delete failed');
+        } catch {
+          setContactMessages(prevMessages);
+          showToast({ variant: 'error', title: `Erro ao arquivar mensagem ${id}` });
+        }
+      },
     });
-    if (res.ok) {
-      setContactMessages((prev) => prev.filter((m) => m.id !== id));
-      setFeedback(`Mensagem ${id} arquivada/removida.`);
+  };
+
+  const handleTogglePortfolioPublish = async (item: PortfolioItemRecord) => {
+    if (!item.id) return;
+    const itemId = item.id;
+    const nextPublished = !item.published;
+    setPortfolioItems((curr) =>
+      curr.map((p) => (p.id === itemId ? { ...p, published: nextPublished } : p))
+    );
+    try {
+      await togglePortfolioPublishAdmin(itemId, nextPublished);
+      showToast({
+        title: nextPublished ? 'Trabalho publicado no site' : 'Trabalho ocultado do site',
+        undoLabel: 'Anular',
+        onUndo: async () => {
+          setPortfolioItems((curr) =>
+            curr.map((p) => (p.id === itemId ? { ...p, published: !nextPublished } : p))
+          );
+          await togglePortfolioPublishAdmin(itemId, !nextPublished);
+        },
+      });
+    } catch {
+      setPortfolioItems((curr) =>
+        curr.map((p) => (p.id === itemId ? { ...p, published: !nextPublished } : p))
+      );
+      showToast({ variant: 'error', title: 'Erro ao alterar visibilidade' });
     }
+  };
+
+  const handleDeletePortfolioItem = (item: PortfolioItemRecord) => {
+    if (!item.id) return;
+    const itemId = item.id;
+    const prev = portfolioItems;
+    setPortfolioItems((curr) => curr.filter((p) => p.id !== itemId));
+    showToast({
+      title: `Item "${item.equipmentName}" eliminado`,
+      undoLabel: 'Anular',
+      onUndo: () => setPortfolioItems(prev),
+      onCommit: async () => {
+        try {
+          await deletePortfolioItemAdmin(itemId);
+        } catch {
+          setPortfolioItems(prev);
+          showToast({ variant: 'error', title: 'Erro ao eliminar item do portfólio' });
+        }
+      },
+    });
+  };
+
+  const handleToggleBlogPublish = async (post: BlogPostRecord) => {
+    if (!post.id) return;
+    const postId = post.id;
+    const nextPublished = !post.published;
+    setBlogPosts((curr) =>
+      curr.map((b) => (b.id === postId ? { ...b, published: nextPublished } : b))
+    );
+    try {
+      await toggleBlogPublishAdmin(postId, nextPublished);
+      showToast({
+        title: nextPublished ? 'Artigo publicado no blog' : 'Artigo ocultado do blog',
+        undoLabel: 'Anular',
+        onUndo: async () => {
+          setBlogPosts((curr) =>
+            curr.map((b) => (b.id === postId ? { ...b, published: !nextPublished } : b))
+          );
+          await toggleBlogPublishAdmin(postId, !nextPublished);
+        },
+      });
+    } catch {
+      setBlogPosts((curr) =>
+        curr.map((b) => (b.id === postId ? { ...b, published: !nextPublished } : b))
+      );
+      showToast({ variant: 'error', title: 'Erro ao alterar estado do artigo' });
+    }
+  };
+
+  const handleDeleteBlogPost = (post: BlogPostRecord) => {
+    if (!post.id) return;
+    const postId = post.id;
+    const prev = blogPosts;
+    setBlogPosts((curr) => curr.filter((b) => b.id !== postId));
+    showToast({
+      title: `Artigo "${post.title}" eliminado`,
+      undoLabel: 'Anular',
+      onUndo: () => setBlogPosts(prev),
+      onCommit: async () => {
+        try {
+          await deleteBlogPostAdmin(postId);
+        } catch {
+          setBlogPosts(prev);
+          showToast({ variant: 'error', title: 'Erro ao eliminar artigo' });
+        }
+      },
+    });
   };
 
   const handlePublishPortfolio = async (e: React.FormEvent) => {
@@ -726,12 +940,16 @@ export function ErpAdminPage() {
 
             <button
               type="button"
-              disabled={authLoading}
+              disabled={authLoading || authCooldownSec > 0}
               onClick={() => void handleGoogleAdminLogin()}
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-bold hover:bg-[#123E68] disabled:opacity-60 transition-colors"
             >
               {authLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4 text-[#F2B84B]" />}
-              <span>Entrar com conta Google de Administrador</span>
+              <span>
+                {authCooldownSec > 0
+                  ? `Aguarde ${authCooldownSec}s para tentar novamente`
+                  : 'Entrar com conta Google de Administrador'}
+              </span>
             </button>
 
             <div className="rounded-xl bg-[#F5F8FB] border border-slate-200 p-4 text-xs text-slate-600 space-y-1.5">
@@ -917,8 +1135,11 @@ export function ErpAdminPage() {
                   placeholder="Pesquisar por código, cliente, telefone ou equipamento..."
                   value={reqSearch}
                   onChange={(e) => setReqSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-300"
+                  className="w-full pl-9 pr-14 py-2 text-xs rounded-lg border border-slate-300"
                 />
+                <kbd className="hidden sm:inline-block absolute right-2.5 top-1.5 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px] text-slate-500">
+                  ⌘K
+                </kbd>
               </div>
               <select
                 value={reqStatusFilter}
@@ -962,9 +1183,9 @@ export function ErpAdminPage() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => void handleDeleteRequest(req)}
+                        onClick={() => handleDeleteRequest(req)}
                         title="Eliminar pedido"
-                        className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700 hover:border-red-200"
+                        className="hit-slop p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700 hover:border-red-200"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1290,8 +1511,8 @@ export function ErpAdminPage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => void handleDeleteContactMessage(msg.id)}
-                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700"
+                          onClick={() => handleDeleteContactMessage(msg.id)}
+                          className="hit-slop p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700"
                           title="Arquivar mensagem"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1530,25 +1751,23 @@ export function ErpAdminPage() {
                             onClick={() =>
                               setEditingPf(editingPf?.id === item.id ? null : { ...item })
                             }
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A]"
+                            className="hit-slop p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A]"
                             title="Editar item e fotografia"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              void togglePortfolioPublishAdmin(item.id!, !item.published)
-                            }
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A]"
+                            onClick={() => void handleTogglePortfolioPublish(item)}
+                            className="hit-slop p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A]"
                             title={item.published ? 'Ocultar do site' : 'Publicar no site'}
                           >
                             {item.published ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
                           <button
                             type="button"
-                            onClick={() => void deletePortfolioItemAdmin(item.id!)}
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700"
+                            onClick={() => handleDeletePortfolioItem(item)}
+                            className="hit-slop p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700"
                             title="Eliminar"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1643,23 +1862,23 @@ export function ErpAdminPage() {
                             onClick={() =>
                               setEditingPost(editingPost?.id === post.id ? null : { ...post })
                             }
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A]"
+                            className="hit-slop p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A]"
                             title="Editar artigo e imagens"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => void toggleBlogPublishAdmin(post.id!, !post.published)}
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A]"
+                            onClick={() => void handleToggleBlogPublish(post)}
+                            className="hit-slop p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A]"
                             title={post.published ? 'Ocultar artigo' : 'Publicar artigo'}
                           >
                             {post.published ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                           </button>
                           <button
                             type="button"
-                            onClick={() => void deleteBlogPostAdmin(post.id!)}
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700"
+                            onClick={() => handleDeleteBlogPost(post)}
+                            className="hit-slop p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700"
                             title="Eliminar artigo"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

@@ -18,6 +18,33 @@ interface SkeletonImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   skeletonClassName?: string;
 }
 
+const BLURHASH_PALETTES = [
+  ['#0B1F3A', '#123E68', '#334155', '#F2B84B'],
+  ['#1E293B', '#0F172A', '#123E68', '#94A3B8'],
+  ['#0B1F3A', '#1E3A5F', '#475569', '#E2E8F0'],
+  ['#172554', '#1E40AF', '#0B1F3A', '#F2B84B'],
+];
+
+function computeBlurHashStyle(seedStr: string): React.CSSProperties {
+  let hash = 0;
+  for (let i = 0; i < seedStr.length; i += 1) {
+    hash = (hash * 31 + seedStr.charCodeAt(i)) >>> 0;
+  }
+  const palette = BLURHASH_PALETTES[hash % BLURHASH_PALETTES.length];
+  const x1 = 18 + (hash % 35);
+  const y1 = 20 + ((hash >> 3) % 40);
+  const x2 = 55 + ((hash >> 5) % 35);
+  const y2 = 45 + ((hash >> 7) % 40);
+  return {
+    backgroundColor: palette[0],
+    backgroundImage: [
+      `radial-gradient(circle at ${x1}% ${y1}%, ${palette[1]}cc 0%, transparent 62%)`,
+      `radial-gradient(circle at ${x2}% ${y2}%, ${palette[3]}55 0%, transparent 58%)`,
+      `linear-gradient(135deg, ${palette[0]} 0%, ${palette[2]} 100%)`,
+    ].join(', '),
+  };
+}
+
 export function SkeletonImage({
   wrapperClassName = '',
   skeletonClassName = '',
@@ -30,6 +57,7 @@ export function SkeletonImage({
 }: SkeletonImageProps) {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const blurStyle = computeBlurHashStyle(String(src || alt || 'amatec'));
 
   useEffect(() => {
     const el = imgRef.current;
@@ -41,11 +69,12 @@ export function SkeletonImage({
   }, [src]);
 
   return (
-    <div className={`relative overflow-hidden ${wrapperClassName}`}>
+    <div className={`relative overflow-hidden ${wrapperClassName}`} style={blurStyle}>
       {!loaded && (
         <div
           aria-hidden="true"
-          className={`absolute inset-0 animate-pulse bg-slate-200/85 ${skeletonClassName}`}
+          style={blurStyle}
+          className={`absolute inset-0 scale-110 blur-md animate-pulse ${skeletonClassName}`}
         />
       )}
       <img
@@ -60,8 +89,8 @@ export function SkeletonImage({
           setLoaded(true);
           onError?.(e);
         }}
-        className={`${className} transition-opacity duration-300 ${
-          loaded ? 'opacity-100' : 'opacity-0'
+        className={`${className} transition-all duration-300 ease-out ${
+          loaded ? 'opacity-100 blur-0 scale-100' : 'opacity-0 blur-sm scale-[1.03]'
         }`}
         {...rest}
       />

@@ -11,7 +11,9 @@ import {
   WorkOrderCardsSkeleton,
 } from '../components/Skeleton';
 import { useAppContext } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
 import { db, signInWithGoogle, signOutUser } from '../lib/firebase';
+import { readSwrCache, writeSwrCache } from '../lib/swrCache';
 import {
   cancelClientRequestPortal,
   respondClientQuote,
@@ -24,6 +26,7 @@ import type { ClientProfile, PreferredPeriod, ServiceRequestRecord, WorkOrderRec
 
 export function ClientPortalPage() {
   const { user, authReady, settings } = useAppContext();
+  const { showToast } = useToast();
   const [tab, setTab] = useState<'requests' | 'orders' | 'profile'>('requests');
   const [requests, setRequests] = useState<ServiceRequestRecord[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrderRecord[]>([]);
@@ -70,16 +73,35 @@ export function ClientPortalPage() {
 
   useEffect(() => {
     if (!authReady || !user) return;
-    setRequestsLoaded(false);
-    setOrdersLoaded(false);
+    const reqCacheKey = `client_requests_${user.uid}`;
+    const osCacheKey = `client_orders_${user.uid}`;
+    const cachedReqs = readSwrCache<ServiceRequestRecord[]>(reqCacheKey);
+    const cachedOrders = readSwrCache<WorkOrderRecord[]>(osCacheKey);
+
+    if (cachedReqs) {
+      setRequests(cachedReqs);
+      setRequestsLoaded(true);
+    } else {
+      setRequestsLoaded(false);
+    }
+
+    if (cachedOrders) {
+      setWorkOrders(cachedOrders);
+      setOrdersLoaded(true);
+    } else {
+      setOrdersLoaded(false);
+    }
+
     setProfileLoaded(false);
 
     const unsubReq = subscribeClientRequests(user.uid, (items) => {
       setRequests(items);
+      writeSwrCache(reqCacheKey, items);
       setRequestsLoaded(true);
     });
     const unsubOs = subscribeClientWorkOrders(user.uid, (items) => {
       setWorkOrders(items);
+      writeSwrCache(osCacheKey, items);
       setOrdersLoaded(true);
     });
 
@@ -141,9 +163,32 @@ export function ClientPortalPage() {
     }
   };
 
-  const handleQuoteDecision = async (orderId: string, decision: 'Aprovado' | 'Recusado') => {
-    await respondClientQuote(orderId, decision);
+  const handleQuoteDecision = (orderId: string, decision: 'Aprovado' | 'Recusado') => {
+    const prevOrders = workOrders;
+    setWorkOrders((curr) =>
+      curr.map((o) => (o.id === orderId ? { ...o, quoteStatus: decision } : o))
+    );
     setPortalFeedback(`Orçamento marcado como "${decision}".`);
+    showToast({
+      title: `Orçamento ${decision.toLowerCase()}`,
+      description: 'Pode anular nos próximos segundos se clicou por engano.',
+      undoLabel: 'Anular',
+      onUndo: () => {
+        setWorkOrders(prevOrders);
+        setPortalFeedback(null);
+      },
+      onCommit: async () => {
+        try {
+          await respondClientQuote(orderId, decision);
+        } catch {
+          setWorkOrders(prevOrders);
+          showToast({
+            variant: 'error',
+            title: 'Erro ao registar decisão do orçamento',
+          });
+        }
+      },
+    });
   };
 
   const openReschedule = (req: ServiceRequestRecord) => {
@@ -155,19 +200,73 @@ export function ClientPortalPage() {
   };
 
   const saveReschedule = async (requestId: string) => {
-    await updateClientRequestPortal(requestId, {
+    const prevReq = requests.find((r) => r.id === requestId);
+    const nextPatch = {
       preferredDate: editDate,
       preferredPeriod: editPeriod,
       notes: editNotes,
-    });
+    };
+    setRequests((curr) =>
+      curr.map((r) => (r.id === requestId ? { ...r, ...nextPatch } : r))
+    );
     setEditingReqId(null);
     setPortalFeedback('Preferência de data e observações actualizadas no ERP.');
+    try {
+      await updateClientRequestPortal(requestId, nextPatch);
+      if (prevReq) {
+        showToast({
+          title: 'Preferências do pedido actualizadas',
+          undoLabel: 'Anular',
+          onUndo: async () => {
+            setRequests((curr) =>
+              curr.map((r) => (r.id === requestId ? prevReq : r))
+            );
+            await updateClientRequestPortal(requestId, {
+              preferredDate: prevReq.preferredDate,
+              preferredPeriod: prevReq.preferredPeriod,
+              notes: prevReq.notes || '',
+            });
+          },
+        });
+      }
+    } catch {
+      if (prevReq) {
+        setRequests((curr) => curr.map((r) => (r.id === requestId ? prevReq : r)));
+      }
+      showToast({
+        variant: 'error',
+        title: 'Não foi possível guardar a nova preferência',
+      });
+    }
   };
 
-  const handleCancelRequest = async (requestId: string) => {
-    await cancelClientRequestPortal(requestId, 'Cancelado pelo cliente no Portal do Cliente.');
+  const handleCancelRequest = (requestId: string) => {
+    const prevRequests = requests;
+    setRequests((curr) =>
+      curr.map((r) => (r.id === requestId ? { ...r, status: 'Cancelado' } : r))
+    );
     setConfirmCancelId(null);
-    setPortalFeedback('Pedido cancelado no ERP.');
+    setPortalFeedback('Pedido marcado para cancelamento no ERP.');
+    showToast({
+      title: 'Pedido cancelado',
+      description: 'Toque em Anular para manter o agendamento activo.',
+      undoLabel: 'Anular',
+      onUndo: () => {
+        setRequests(prevRequests);
+        setPortalFeedback(null);
+      },
+      onCommit: async () => {
+        try {
+          await cancelClientRequestPortal(requestId, 'Cancelado pelo cliente no Portal do Cliente.');
+        } catch {
+          setRequests(prevRequests);
+          showToast({
+            variant: 'error',
+            title: 'Erro ao cancelar o pedido no servidor',
+          });
+        }
+      },
+    });
   };
 
   if (!authReady) {
@@ -256,10 +355,14 @@ export function ClientPortalPage() {
                 <input
                   type="text"
                   required
+                  autoComplete="one-time-code"
+                  inputMode="text"
+                  autoCapitalize="characters"
+                  spellCheck={false}
                   placeholder="Ex: AT-2026-A1B2C3"
                   value={guestCode}
-                  onChange={(e) => setGuestCode(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 font-mono uppercase"
+                  onChange={(e) => setGuestCode(e.target.value.toUpperCase())}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 font-mono uppercase tabular-nums"
                 />
               </div>
               <div>
@@ -269,10 +372,12 @@ export function ClientPortalPage() {
                 <input
                   type="tel"
                   required
+                  autoComplete="tel"
+                  inputMode="tel"
                   placeholder="Ex: +244 930 372 597"
                   value={guestPhone}
                   onChange={(e) => setGuestPhone(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 tabular-nums"
                 />
               </div>
               <button

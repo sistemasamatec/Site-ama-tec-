@@ -1,14 +1,28 @@
 import type { EquipmentCategoryId, EquipmentItem } from '../data/catalog';
 import type { SiteSettingsRecord } from '../types/erp';
 
+export function safeExternalHref(url?: string): string | null {
+  if (!url) return null;
+  const trimmed = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function isSafeImageUrl(url?: string): boolean {
   if (!url) return false;
-  const trimmed = url.trim();
-  return (
-    trimmed.startsWith('/') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('http://')
-  );
+  const trimmed = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  if (!trimmed || trimmed.startsWith('//')) return false;
+  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/src/assets/')) {
+    return !trimmed.includes('..');
+  }
+  return safeExternalHref(trimmed) !== null;
 }
 
 export function parseEquipmentImagesMap(rawJson?: string): Record<string, string> {
