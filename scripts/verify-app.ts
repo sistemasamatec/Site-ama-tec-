@@ -70,6 +70,7 @@ async function runVerification() {
     '/blog',
     '/contactos',
     '/politica-de-privacidade',
+    '/cookies',
     '/portal-cliente',
     '/erp-admin',
     '/admin',

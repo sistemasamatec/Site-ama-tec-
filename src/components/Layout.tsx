@@ -2,49 +2,36 @@ import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Menu,
   X,
   MessageCircle,
   Phone,
   Mail,
   MapPin,
   ShieldCheck,
-  ChevronDown,
   Search,
 } from 'lucide-react';
 import { AMA_TEC_INFO } from '../data/defaultContent';
 import { SERVICES_CATALOG } from '../data/services';
 import { useAppContext } from '../context/AppContext';
 import { isSafeImageUrl, safeExternalHref } from '../lib/mediaHelpers';
-import { useSafeTriangle } from '../hooks/useSafeTriangle';
 import { SmartLink } from './SmartLink';
 import { openCommandMenu } from './CommandMenu';
+import { GlassNavbar } from './GlassNavbar';
 import { AiAssistantWidget } from './AiAssistantWidget';
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { settings, mapsQuotaExceeded, isAdmin, trackEvent } = useAppContext();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
-  const {
-    isOpen: servicesMenuOpen,
-    setIsOpen: setServicesMenuOpen,
-    containerRef: servicesContainerRef,
-    submenuRef: servicesSubmenuRef,
-    openMenu: openServicesMenu,
-    closeMenuImmediate: closeServicesMenu,
-    scheduleCloseWithTriangle,
-  } = useSafeTriangle(260);
-
   const isMac =
     typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || '');
 
   useEffect(() => {
     setMobileMenuOpen(false);
-    closeServicesMenu();
     const equipMatch = location.pathname.match(/^\/equipamentos\/([a-z0-9-]+)$/);
     trackEvent('pageview', location.pathname, equipMatch?.[1]);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [location.pathname, trackEvent, closeServicesMenu]);
+  }, [location.pathname, trackEvent]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -55,13 +42,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileMenuOpen]);
-
-  const navLinks = [
-    { label: 'Equipamentos', to: '/equipamentos' },
-    { label: 'Como Funciona', to: '/como-funciona' },
-    { label: 'Portal Cliente', to: '/portal-cliente' },
-    { label: 'Contactos', to: '/contactos' },
-  ];
 
   const allSitePages = [
     { label: 'Início', to: '/' },
@@ -75,6 +55,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { label: 'Blog Técnico', to: '/blog' },
     { label: 'Contactos', to: '/contactos' },
     { label: 'Privacidade', to: '/politica-de-privacidade' },
+    { label: 'Cookies', to: '/cookies' },
     { label: 'Portal Cliente', to: '/portal-cliente' },
   ];
 
@@ -107,151 +88,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Primary Top Bar */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 pt-safe">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          <SmartLink
-            to="/"
-            className="inline-flex items-center gap-2.5 text-xl font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0"
-          >
-            {isSafeImageUrl(settings.logoUrl) ? (
-              <img
-                src={settings.logoUrl}
-                alt={AMA_TEC_INFO.brandName}
-                referrerPolicy="no-referrer"
-                className="h-9 sm:h-10 w-auto max-w-[180px] object-contain"
-              />
-            ) : (
-              <span>Ama Tec</span>
-            )}
-          </SmartLink>
-
-          <nav
-            aria-label="Navegação principal"
-            className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600"
-          >
-            {/* Services Dropdown with Amazon Safe Triangle hover intent */}
-            <div
-              ref={servicesContainerRef}
-              className="relative"
-              onMouseEnter={openServicesMenu}
-              onMouseLeave={(e) => scheduleCloseWithTriangle(e)}
-            >
-              <button
-                type="button"
-                onClick={() => setServicesMenuOpen((v) => !v)}
-                aria-expanded={servicesMenuOpen}
-                className={`hit-slop inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                  location.pathname.startsWith('/servicos')
-                    ? 'text-[#0B1F3A] border-[#F2B84B]'
-                    : 'border-transparent hover:text-[#0B1F3A] hover:border-slate-300'
-                }`}
-              >
-                <span>Serviços</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                    servicesMenuOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              <AnimatePresence>
-                {servicesMenuOpen && (
-                  <motion.div
-                    ref={servicesSubmenuRef}
-                    initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 4, scale: 0.98 }}
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                    className="absolute left-0 top-full pt-2 w-80 z-50 origin-top-left"
-                  >
-                    <div className="bg-white border border-slate-200 squircle-lg shadow-xl p-2 space-y-0.5">
-                      <SmartLink
-                        to="/servicos"
-                        className="block px-3 py-2 rounded-lg text-xs font-bold text-[#0B1F3A] bg-[#F5F8FB] hover:bg-slate-100"
-                      >
-                        Ver todos os 10 serviços →
-                      </SmartLink>
-                      <div className="border-t border-slate-100 my-1" />
-                      {SERVICES_CATALOG.map((svc) => (
-                        <SmartLink
-                          key={svc.slug}
-                          to={`/servicos/${svc.slug}`}
-                          className={`block px-3 py-1.5 rounded-lg text-xs transition-colors ${
-                            location.pathname === `/servicos/${svc.slug}`
-                              ? 'bg-[#0B1F3A] text-white font-semibold'
-                              : 'text-slate-700 hover:bg-[#F5F8FB] hover:text-[#0B1F3A]'
-                          }`}
-                        >
-                          <span className="tabular-nums">{svc.number}.</span> {svc.title}
-                        </SmartLink>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {navLinks.map((item) => {
-              const active =
-                location.pathname === item.to ||
-                (item.to !== '/' && location.pathname.startsWith(item.to));
-              return (
-                <SmartLink
-                  key={item.to}
-                  to={item.to}
-                  className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                    active
-                      ? 'text-[#0B1F3A] border-[#F2B84B]'
-                      : 'border-transparent hover:text-[#0B1F3A] hover:border-slate-300'
-                  }`}
-                >
-                  {item.label}
-                </SmartLink>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <SmartLink
-              to="/admin"
-              title="Login Admin & Controlo do Site"
-              aria-label="Login Admin"
-              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold squircle-md border transition-colors whitespace-nowrap shrink-0 ${
-                isAdmin
-                  ? 'border-[#F2B84B] bg-[#0B1F3A]/5 text-[#0B1F3A]'
-                  : 'border-slate-200 text-slate-600 hover:text-[#0B1F3A] hover:border-slate-300'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Admin</span>
-            </SmartLink>
-            <SmartLink
-              to="/agendamento"
-              className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-semibold bg-[#0B1F3A] text-white squircle-md hover:bg-[#123E68] transition-colors whitespace-nowrap shrink-0"
-            >
-              Agendar Assistência
-            </SmartLink>
-            <button
-              type="button"
-              onClick={() => openCommandMenu(false)}
-              aria-label="Pesquisar no site"
-              className="hit-slop lg:hidden p-2 rounded-lg border border-slate-200 text-[#0B1F3A] hover:bg-slate-100"
-            >
-              <Search className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
-              aria-expanded={mobileMenuOpen}
-              className="hit-slop lg:hidden p-2 rounded-lg border border-slate-200 text-[#0B1F3A] hover:bg-slate-100"
-            >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
-          </div>
-        </div>
-      </header>
+      {/* Barra flutuante "glass" */}
+      <GlassNavbar
+        mobileMenuOpen={mobileMenuOpen}
+        onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
+      />
 
       {/* Swipe-to-dismiss Mobile Menu Sheet */}
       <AnimatePresence>
@@ -369,49 +210,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      {/* Direct Full-Site Pages Strip (Desktop/Tablet) with Command Menu trigger & shortcut hint */}
-      <nav
-        aria-label="Acesso directo a todas as páginas"
-        className="hidden md:block bg-white border-b border-slate-200"
+      {/* Na página inicial o hero fica por trás da barra flutuante (altura da barra + margem superior) */}
+      <main
+        className="flex-1"
+        style={
+          location.pathname === '/'
+            ? { marginTop: 'calc(-1 * (max(0.75rem, env(safe-area-inset-top, 0px)) + 3.5rem))' }
+            : undefined
+        }
       >
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {allSitePages.map((page) => {
-              const isCurrent =
-                page.to === '/'
-                  ? location.pathname === '/'
-                  : location.pathname === page.to || location.pathname.startsWith(`${page.to}/`);
-              return (
-                <SmartLink
-                  key={page.to}
-                  to={page.to}
-                  className={`whitespace-nowrap transition-colors ${
-                    isCurrent
-                      ? 'font-bold text-[#0B1F3A] underline decoration-[#F2B84B] decoration-2 underline-offset-4'
-                      : 'text-slate-600 hover:text-[#0B1F3A]'
-                  }`}
-                >
-                  {page.label}
-                </SmartLink>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => openCommandMenu(false)}
-            className="hit-slop inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-slate-200 bg-[#F5F8FB] text-[11px] font-medium text-slate-600 hover:text-[#0B1F3A] hover:border-slate-300 transition-colors shrink-0 whitespace-nowrap"
-          >
-            <Search className="w-3 h-3 text-[#123E68]" />
-            <span>Pesquisa rápida</span>
-            <kbd className="px-1.5 py-0.5 rounded bg-white border border-slate-300 font-mono text-[10px] text-[#0B1F3A]">
-              {isMac ? '⌘K' : 'Ctrl+K'}
-            </kbd>
-          </button>
-        </div>
-      </nav>
-
-      <main className="flex-1">{children}</main>
+        {children}
+      </main>
 
       {/* Institutional Footer */}
       <footer className="bg-[#0B1F3A] text-slate-200 border-t border-[#123E68] mt-16 pb-safe">
@@ -440,7 +249,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {AMA_TEC_INFO.legalName}
             </p>
             <p className="text-xs text-slate-400 mt-2 tabular-nums">
-              NIF: {AMA_TEC_INFO.nif} · Desde {AMA_TEC_INFO.foundedYear}
+              NIF: {AMA_TEC_INFO.nif}
             </p>
             <p className="text-xs text-slate-300 mt-4 leading-relaxed">
               Assistência técnica de equipamento electrónico — reparação, manutenção e instalação para particulares e empresas em Angola.
@@ -497,7 +306,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <ul className="space-y-3 text-sm text-slate-300">
               <li className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-[#F2B84B] shrink-0 mt-0.5" />
-                <span>{settings.address || AMA_TEC_INFO.address}</span>
+                <span>
+                  {settings.address || AMA_TEC_INFO.address}
+                  <br />
+                  {AMA_TEC_INFO.secondaryAddress}
+                </span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-[#F2B84B] shrink-0" />

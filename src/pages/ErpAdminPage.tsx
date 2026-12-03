@@ -4,8 +4,6 @@ import {
   ShieldCheck,
   LogIn,
   LogOut,
-  RefreshCw,
-  FilePlus2,
   Loader2,
   CheckCircle2,
   BarChart3,
@@ -13,15 +11,12 @@ import {
   Trash2,
   Eye,
   EyeOff,
-  Users,
   Mail,
   ExternalLink,
-  Search,
   UserPlus,
   Pencil,
   ImagePlus,
   RotateCcw,
-  Download,
   Video,
   Youtube,
   Share2,
@@ -31,8 +26,6 @@ import { ImagePickerField, type GalleryImageOption } from '../components/ImagePi
 import {
   AdminDashboardSkeleton,
   ClientRowsSkeleton,
-  RequestCardsSkeleton,
-  WorkOrderCardsSkeleton,
 } from '../components/Skeleton';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
@@ -48,11 +41,9 @@ import {
   uploadAdminImageFile,
 } from '../lib/mediaHelpers';
 import {
-  convertRequestToWorkOrder,
   deleteAdminUser,
   deleteBlogPostAdmin,
   deletePortfolioItemAdmin,
-  deleteServiceRequestAdmin,
   deleteVideoGalleryItemAdmin,
   saveAdminUser,
   saveBlogPostAdmin,
@@ -60,27 +51,20 @@ import {
   saveSiteSettingsAdmin,
   saveVideoGalleryItemAdmin,
   subscribeAdminsList,
-  subscribeAllClientsAdmin,
-  subscribeAllRequestsAdmin,
-  subscribeAllWorkOrdersAdmin,
   subscribeAuditLogsAdmin,
   subscribePublicBlog,
   subscribePublicPortfolio,
   subscribePublicVideoGallery,
-  syncPendingIntakeToFirestore,
   toggleBlogPublishAdmin,
   togglePortfolioPublishAdmin,
   toggleVideoPublishAdmin,
   updateBlogPostAdmin,
   updatePortfolioItemAdmin,
-  updateServiceRequestAdmin,
   updateVideoGalleryItemAdmin,
-  updateWorkOrderAdmin,
 } from '../lib/erpService';
 import {
   BLOG_CATEGORIES,
   DEFAULT_BLOG_POSTS,
-  DEFAULT_PORTFOLIO_ITEMS,
   DEFAULT_SITE_SETTINGS,
   VIDEO_CATEGORIES,
   VIDEO_SOCIAL_PLATFORMS,
@@ -90,44 +74,16 @@ import type {
   AuditLogRecord,
   BlogCategory,
   BlogPostRecord,
-  ClientProfile,
   ContactMessageRecord,
-  ErpStatus,
-  PendingServerIntake,
   PortfolioItemRecord,
-  QuoteStatus,
   ServerMetricsSnapshot,
-  ServiceRequestRecord,
   SiteSettingsRecord,
   VideoGalleryItemRecord,
   VideoSocialPlatform,
-  WorkOrderRecord,
-  WorkOrderStatus,
 } from '../types/erp';
 
-const REQUEST_STATUSES: ErpStatus[] = [
-  'Pendente de confirmação',
-  'Confirmado',
-  'Reagendamento solicitado',
-  'Técnico atribuído',
-  'Em atendimento',
-  'Concluído',
-  'Cancelado',
-];
-
-const OS_STATUSES: WorkOrderStatus[] = [
-  'Pendente de confirmação',
-  'Confirmado',
-  'Técnico atribuído',
-  'Em atendimento',
-  'Concluído',
-  'Cancelado',
-];
-
 type AdminTab =
-  | 'requests'
-  | 'orders'
-  | 'clients'
+  | 'messages'
   | 'content'
   | 'youtube_videos'
   | 'site_control'
@@ -137,7 +93,7 @@ type AdminTab =
 export function ErpAdminPage() {
   const { user, authReady, isAdmin, settings } = useAppContext();
   const { showToast } = useToast();
-  const [tab, setTab] = useState<AdminTab>('requests');
+  const [tab, setTab] = useState<AdminTab>('content');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authFailures, setAuthFailures] = useState(0);
@@ -149,32 +105,19 @@ export function ErpAdminPage() {
     return () => clearTimeout(t);
   }, [authCooldownSec]);
 
-  const [requests, setRequests] = useState<ServiceRequestRecord[]>([]);
-  const [workOrders, setWorkOrders] = useState<WorkOrderRecord[]>([]);
-  const [clients, setClients] = useState<ClientProfile[]>([]);
-  const [requestsLoaded, setRequestsLoaded] = useState(false);
-  const [ordersLoaded, setOrdersLoaded] = useState(false);
-  const [clientsLoaded, setClientsLoaded] = useState(false);
   const [serverDataLoaded, setServerDataLoaded] = useState(false);
   const [adminsList, setAdminsList] = useState<AdminUserRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [portfolioItems, setPortfolioItems] = useState<PortfolioItemRecord[]>([]);
   const [blogPosts, setBlogPosts] = useState<BlogPostRecord[]>([]);
   const [videoItems, setVideoItems] = useState<VideoGalleryItemRecord[]>([]);
-  const [pendingIntake, setPendingIntake] = useState<PendingServerIntake[]>([]);
   const [contactMessages, setContactMessages] = useState<ContactMessageRecord[]>([]);
   const [metrics, setMetrics] = useState<ServerMetricsSnapshot | null>(null);
-  const [syncing, setSyncing] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Filters
-  const [reqSearch, setReqSearch] = useState('');
-  const [reqStatusFilter, setReqStatusFilter] = useState<string>('Todos');
-  const [clientSearch, setClientSearch] = useState('');
 
   // Editable technician map per request
-  const [techInputs, setTechInputs] = useState<Record<string, string>>({});
-  const [proposedDates, setProposedDates] = useState<Record<string, string>>({});
 
   // New Portfolio form
   const [pfEquip, setPfEquip] = useState('');
@@ -248,16 +191,11 @@ export function ErpAdminPage() {
     try {
       const token = await user.getIdToken();
       const headers = { Authorization: `Bearer ${token}` };
-      const [intakeRes, metricsRes, contactRes, uploadsRes] = await Promise.all([
-        fetch('/api/erp/intake', { headers }),
+      const [metricsRes, contactRes, uploadsRes] = await Promise.all([
         fetch('/api/metrics/summary', { headers }),
         fetch('/api/contact', { headers }),
         fetch('/api/admin/uploads', { headers }),
       ]);
-      if (intakeRes.ok) {
-        const d = await intakeRes.json();
-        setPendingIntake(d.pending || []);
-      }
       if (metricsRes.ok) {
         const m = await metricsRes.json();
         setMetrics(m.metrics || null);
@@ -280,35 +218,17 @@ export function ErpAdminPage() {
 
   useEffect(() => {
     if (!authReady || !user || !isAdmin) return;
-    setRequestsLoaded(false);
-    setOrdersLoaded(false);
-    setClientsLoaded(false);
     setServerDataLoaded(false);
-    const u1 = subscribeAllRequestsAdmin((items) => {
-      setRequests(items);
-      setRequestsLoaded(true);
-    });
-    const u2 = subscribeAllWorkOrdersAdmin((items) => {
-      setWorkOrders(items);
-      setOrdersLoaded(true);
-    });
     const u3 = subscribeAuditLogsAdmin(setAuditLogs);
     const u4 = subscribePublicPortfolio(setPortfolioItems, true);
     const u5 = subscribePublicBlog(setBlogPosts, true);
-    const u6 = subscribeAllClientsAdmin((items) => {
-      setClients(items);
-      setClientsLoaded(true);
-    });
     const u7 = subscribeAdminsList(setAdminsList);
     const u8 = subscribePublicVideoGallery(setVideoItems, true);
     void loadServerData();
     return () => {
-      u1();
-      u2();
       u3();
       u4();
       u5();
-      u6();
       u7();
       u8();
     };
@@ -376,226 +296,6 @@ export function ErpAdminPage() {
     } finally {
       setAuthLoading(false);
     }
-  };
-
-  const handleSyncIntake = async () => {
-    if (!user || pendingIntake.length === 0) return;
-    setSyncing(true);
-    setFeedback(null);
-    try {
-      const token = await user.getIdToken();
-      for (const item of pendingIntake) {
-        await syncPendingIntakeToFirestore(item, user.uid, user.email || '');
-        await fetch(`/api/erp/intake/${item.id}/mark-synced`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      }
-      await loadServerData();
-      setFeedback(`${pendingIntake.length} pedido(s) sincronizado(s) com o ERP Firestore.`);
-    } catch {
-      setFeedback('Erro ao sincronizar pedidos pendentes.');
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const syncStatusMirror = async (payload: Record<string, unknown>) => {
-    if (!user) return;
-    try {
-      const token = await user.getIdToken();
-      await fetch('/api/admin/status-sync', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-    } catch {
-      // Non-blocking mirror update
-    }
-  };
-
-  const handleUpdateRequest = async (req: ServiceRequestRecord, nextStatus: ErpStatus) => {
-    if (!user || !req.id) return;
-    const reqId = req.id;
-    const prevReq = req;
-    const tech = techInputs[reqId] ?? req.assignedTechnician ?? '';
-    const propDate = proposedDates[reqId] ?? req.proposedDate ?? '';
-
-    // Optimistic update
-    setRequests((curr) =>
-      curr.map((item) =>
-        item.id === reqId
-          ? { ...item, status: nextStatus, assignedTechnician: tech, proposedDate: propDate }
-          : item
-      )
-    );
-    setFeedback(`Pedido ${req.requestCode} actualizado para "${nextStatus}".`);
-
-    try {
-      await updateServiceRequestAdmin(
-        reqId,
-        {
-          status: nextStatus,
-          assignedTechnician: tech,
-          proposedDate: propDate,
-        },
-        user.uid,
-        user.email || '',
-        `Pedido ${req.requestCode} actualizado para "${nextStatus}".`
-      );
-      void syncStatusMirror({
-        requestCode: req.requestCode,
-        phone: req.phone,
-        equipmentName: req.equipmentName,
-        serviceMode: req.serviceMode,
-        preferredDate: req.preferredDate,
-        preferredPeriod: req.preferredPeriod,
-        status: nextStatus,
-        assignedTechnician: tech,
-        proposedDate: propDate,
-        linkedWorkOrderCode: req.linkedWorkOrderCode,
-      });
-      showToast({
-        title: `Pedido ${req.requestCode}: ${nextStatus}`,
-        undoLabel: 'Anular',
-        onUndo: async () => {
-          setRequests((curr) => curr.map((item) => (item.id === reqId ? prevReq : item)));
-          await updateServiceRequestAdmin(
-            reqId,
-            {
-              status: prevReq.status,
-              assignedTechnician: prevReq.assignedTechnician || '',
-              proposedDate: prevReq.proposedDate || '',
-            },
-            user.uid,
-            user.email || '',
-            `Pedido ${req.requestCode} revertido para "${prevReq.status}".`
-          );
-          setFeedback(`Alteração ao pedido ${req.requestCode} anulada.`);
-        },
-      });
-    } catch {
-      setRequests((curr) => curr.map((item) => (item.id === reqId ? prevReq : item)));
-      showToast({ variant: 'error', title: `Falha ao actualizar pedido ${req.requestCode}` });
-    }
-  };
-
-  const handleConvertOs = async (req: ServiceRequestRecord) => {
-    if (!user || !req.id) return;
-    const tech = techInputs[req.id] ?? req.assignedTechnician ?? '';
-    const osNum = await convertRequestToWorkOrder(req, tech, user.uid, user.email || '');
-    void syncStatusMirror({
-      requestCode: req.requestCode,
-      phone: req.phone,
-      equipmentName: req.equipmentName,
-      serviceMode: req.serviceMode,
-      preferredDate: req.preferredDate,
-      preferredPeriod: req.preferredPeriod,
-      status: 'Técnico atribuído',
-      assignedTechnician: tech,
-      linkedWorkOrderCode: osNum,
-      quoteStatus: 'Pendente',
-    });
-    setFeedback(`Ordem de Serviço ${osNum} associada ao pedido ${req.requestCode}.`);
-    showToast({ title: `Ordem de Serviço ${osNum} criada` });
-  };
-
-  const handleUpdateWorkOrder = async (
-    os: WorkOrderRecord,
-    patch: Partial<WorkOrderRecord>,
-    successMsg: string
-  ) => {
-    if (!user || !os.id) return;
-    const osId = os.id;
-    const prevOs = os;
-
-    // Optimistic update
-    setWorkOrders((curr) => curr.map((item) => (item.id === osId ? { ...item, ...patch } : item)));
-    setFeedback(successMsg);
-
-    try {
-      await updateWorkOrderAdmin(osId, patch, user.uid, user.email || '');
-      const linkedReq = requests.find((r) => r.id === os.requestId);
-      if (linkedReq) {
-        void syncStatusMirror({
-          requestCode: linkedReq.requestCode,
-          phone: linkedReq.phone,
-          status: patch.status || linkedReq.status,
-          assignedTechnician: patch.assignedTechnician ?? os.assignedTechnician,
-          linkedWorkOrderCode: os.osNumber,
-          quoteStatus: patch.quoteStatus || os.quoteStatus,
-          quoteAmountAoa: patch.quoteAmountAoa ?? os.quoteAmountAoa,
-        });
-      }
-      showToast({
-        title: successMsg,
-        undoLabel: 'Anular',
-        onUndo: async () => {
-          setWorkOrders((curr) => curr.map((item) => (item.id === osId ? prevOs : item)));
-          const revertPatch: Partial<WorkOrderRecord> = {};
-          if (patch.status !== undefined) revertPatch.status = prevOs.status;
-          if (patch.assignedTechnician !== undefined) revertPatch.assignedTechnician = prevOs.assignedTechnician;
-          if (patch.quoteAmountAoa !== undefined) revertPatch.quoteAmountAoa = prevOs.quoteAmountAoa;
-          if (patch.quoteStatus !== undefined) revertPatch.quoteStatus = prevOs.quoteStatus;
-          await updateWorkOrderAdmin(osId, revertPatch, user.uid, user.email || '');
-          setFeedback(`Alteração na ${os.osNumber} anulada.`);
-        },
-      });
-    } catch {
-      setWorkOrders((curr) => curr.map((item) => (item.id === osId ? prevOs : item)));
-      showToast({ variant: 'error', title: `Falha ao actualizar ${os.osNumber}` });
-    }
-  };
-
-  const handleExportBackup = () => {
-    const backupPayload = {
-      exportedAt: new Date().toISOString(),
-      settings: cfg,
-      clients,
-      requests,
-      workOrders,
-      portfolioItems,
-      blogPosts,
-      auditLogs,
-    };
-    const blob = new Blob([JSON.stringify(backupPayload, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `amatec-erp-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setFeedback('Backup completo do ERP transferido para o seu computador.');
-    showToast({ title: 'Backup ERP transferido' });
-  };
-
-  const handleDeleteRequest = (req: ServiceRequestRecord) => {
-    if (!req.id) return;
-    const reqId = req.id;
-    const prevRequests = requests;
-    setRequests((curr) => curr.filter((r) => r.id !== reqId));
-    setFeedback(`Pedido ${req.requestCode} removido.`);
-    showToast({
-      title: `Pedido ${req.requestCode} eliminado`,
-      undoLabel: 'Anular',
-      onUndo: () => {
-        setRequests(prevRequests);
-        setFeedback(`Remoção do pedido ${req.requestCode} anulada.`);
-      },
-      onCommit: async () => {
-        try {
-          await deleteServiceRequestAdmin(reqId);
-        } catch {
-          setRequests(prevRequests);
-          showToast({ variant: 'error', title: `Erro ao eliminar pedido ${req.requestCode}` });
-        }
-      },
-    });
   };
 
   const handleDeleteContactMessage = (id: string) => {
@@ -754,25 +454,6 @@ export function ErpAdminPage() {
     });
     setEditingPf(null);
     setFeedback('Item do portfólio e imagem actualizados.');
-  };
-
-  const handleImportDefaultPortfolio = async () => {
-    for (const item of DEFAULT_PORTFOLIO_ITEMS) {
-      await savePortfolioItemAdmin({
-        id: item.id,
-        equipmentName: item.equipmentName,
-        brand: item.brand,
-        problemIdentified: item.problemIdentified,
-        interventionExecuted: item.interventionExecuted,
-        resultSummary: item.resultSummary,
-        serviceDate: item.serviceDate,
-        beforeNote: item.beforeNote,
-        afterNote: item.afterNote,
-        imageUrl: item.imageUrl,
-        published: true,
-      });
-    }
-    setFeedback('Exemplos base importados para o Portfólio editável no Firestore.');
   };
 
   const handlePublishBlog = async (e: React.FormEvent) => {
@@ -988,32 +669,6 @@ export function ErpAdminPage() {
     setFeedback('Membro da equipa administrativa adicionado com sucesso.');
   };
 
-  const filteredRequests = useMemo(() => {
-    return requests.filter((r) => {
-      const matchesStatus = reqStatusFilter === 'Todos' || r.status === reqStatusFilter;
-      const q = reqSearch.trim().toLowerCase();
-      const matchesQuery =
-        !q ||
-        r.requestCode.toLowerCase().includes(q) ||
-        r.fullName.toLowerCase().includes(q) ||
-        r.phone.toLowerCase().includes(q) ||
-        r.equipmentName.toLowerCase().includes(q);
-      return matchesStatus && matchesQuery;
-    });
-  }, [requests, reqSearch, reqStatusFilter]);
-
-  const filteredClients = useMemo(() => {
-    const q = clientSearch.trim().toLowerCase();
-    if (!q) return clients;
-    return clients.filter(
-      (c) =>
-        c.fullName.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q) ||
-        (c.companyName || '').toLowerCase().includes(q)
-    );
-  }, [clients, clientSearch]);
-
   if (!authReady) {
     return <AdminDashboardSkeleton />;
   }
@@ -1127,20 +782,12 @@ export function ErpAdminPage() {
     );
   }
 
-  const confirmedCount = requests.filter(
-    (r) => r.status === 'Confirmado' || r.status === 'Técnico atribuído' || r.status === 'Concluído'
-  ).length;
-  const cancelledCount = requests.filter((r) => r.status === 'Cancelado').length;
-  const conversionRate =
-    metrics && metrics.totalPageViews > 0
-      ? ((requests.length / metrics.totalPageViews) * 100).toFixed(1)
-      : '0.0';
 
   return (
     <>
       <SEOHead
         title="Painel Administrativo Total — Site & ERP | Ama Tec"
-        description="Consola administrativa central para gerir todo o site Ama Tec e o ERP operacional."
+        description="Consola de conteúdo do site Ama Tec. Pedidos, OS e clientes são geridos no Ama Tec 365."
         path="/admin"
       />
 
@@ -1150,28 +797,9 @@ export function ErpAdminPage() {
             <p className="text-xs font-semibold text-[#F2B84B]">
               Administração Central · {user.email}
             </p>
-            <h1 className="text-2xl font-bold mt-1">Controlo Completo do Site & ERP Ama Tec</h1>
+            <h1 className="text-2xl font-bold mt-1">Gestão de Conteúdo do Site Ama Tec</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            {pendingIntake.length > 0 && (
-              <button
-                type="button"
-                onClick={() => void handleSyncIntake()}
-                disabled={syncing}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#F2B84B] text-[#0B1F3A] text-xs font-bold hover:bg-[#eab03e]"
-              >
-                <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-                Sincronizar {pendingIntake.length} pedido(s) do site/IA
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleExportBackup}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#123E68] text-white text-xs font-semibold hover:bg-[#194f82]"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Exportar Backup</span>
-            </button>
             <Link
               to="/"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#123E68] text-white text-xs font-semibold hover:bg-[#194f82]"
@@ -1210,9 +838,7 @@ export function ErpAdminPage() {
 
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 p-1.5 rounded-xl w-fit">
           {[
-            { id: 'requests' as const, label: `Pedidos (${requests.length})` },
-            { id: 'orders' as const, label: `Ordens de Serviço (${workOrders.length})` },
-            { id: 'clients' as const, label: `Clientes (${clients.length}) & Mensagens (${contactMessages.length})` },
+                                    { id: 'messages' as const, label: `Mensagens (${contactMessages.length})` },
             { id: 'content' as const, label: 'Blog & Portfólio' },
             { id: 'youtube_videos' as const, label: `YouTube & Vídeos (${videoItems.length})` },
             { id: 'site_control' as const, label: 'Imagens, Textos & Contactos' },
@@ -1232,367 +858,8 @@ export function ErpAdminPage() {
           ))}
         </div>
 
-        {tab === 'requests' && (
+        {tab === 'messages' && (
           <div className="space-y-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-              <div className="relative flex-1 max-w-md">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Pesquisar por código, cliente, telefone ou equipamento..."
-                  value={reqSearch}
-                  onChange={(e) => setReqSearch(e.target.value)}
-                  className="w-full pl-9 pr-14 py-2 text-xs rounded-lg border border-slate-300"
-                />
-                <kbd className="hidden sm:inline-block absolute right-2.5 top-1.5 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px] text-slate-500">
-                  ⌘K
-                </kbd>
-              </div>
-              <select
-                value={reqStatusFilter}
-                onChange={(e) => setReqStatusFilter(e.target.value)}
-                className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
-              >
-                <option value="Todos">Todos os estados</option>
-                {REQUEST_STATUSES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-            </div>
-
-            {!requestsLoaded ? (
-              <RequestCardsSkeleton count={3} />
-            ) : filteredRequests.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-600">
-                Nenhum pedido encontrado. {pendingIntake.length > 0 && 'Clique em Sincronizar no topo para importar os pedidos da fila do servidor.'}
-              </div>
-            ) : (
-              filteredRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4"
-                >
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                    <div>
-                      <p className="text-xs font-mono text-slate-500 tabular-nums">
-                        {req.requestCode} · Origem: {req.source} · {req.serviceMode} · {req.preferredDate} ({req.preferredPeriod})
-                      </p>
-                      <h2 className="text-base font-bold text-[#0B1F3A] mt-0.5">
-                        {req.fullName} {req.companyName ? `(${req.companyName})` : ''} — {req.equipmentName}
-                      </h2>
-                      <p className="text-xs text-slate-600 tabular-nums">
-                        Tel/WA: {req.phone} · Email: {req.email} · Local: {req.municipality} {req.neighborhood}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#F5F8FB] border border-slate-200 text-[#0B1F3A]">
-                        {req.status}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRequest(req)}
-                        title="Eliminar pedido"
-                        className="hit-slop p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700 hover:border-red-200"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <p className="text-sm text-slate-700">{req.problemDescription}</p>
-                  {req.attachmentUrls && req.attachmentUrls.filter(isSafeImageUrl).length > 0 && (
-                    <div className="flex flex-wrap gap-2.5 pt-1">
-                      {req.attachmentUrls.filter(isSafeImageUrl).map((url, idx) => (
-                        <a
-                          key={url}
-                          href={url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block rounded-lg overflow-hidden border border-slate-200 hover:border-[#0B1F3A] bg-slate-50"
-                          title={req.attachmentNames?.[idx] || 'Abrir fotografia do cliente'}
-                        >
-                          <img
-                            src={url}
-                            alt={req.attachmentNames?.[idx] || `Foto ${idx + 1}`}
-                            className="w-20 h-16 object-cover"
-                          />
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                  {req.attachmentNames && req.attachmentNames.length > 0 && (!req.attachmentUrls || req.attachmentUrls.length === 0) && (
-                    <p className="text-xs text-slate-500">
-                      Anexos: {req.attachmentNames.join(', ')}
-                    </p>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 items-end">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Técnico atribuído
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Nome do técnico"
-                        value={techInputs[req.id!] ?? req.assignedTechnician ?? ''}
-                        onChange={(e) =>
-                          setTechInputs((p) => ({ ...p, [req.id!]: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Propor nova data (opcional)
-                      </label>
-                      <input
-                        type="date"
-                        value={proposedDates[req.id!] ?? req.proposedDate ?? ''}
-                        onChange={(e) =>
-                          setProposedDates((p) => ({ ...p, [req.id!]: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Alterar estado
-                      </label>
-                      <select
-                        value={req.status}
-                        onChange={(e) =>
-                          void handleUpdateRequest(req, e.target.value as ErpStatus)
-                        }
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
-                      >
-                        {REQUEST_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      {req.linkedWorkOrderCode ? (
-                        <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-mono font-semibold text-emerald-900 text-center">
-                          OS: {req.linkedWorkOrderCode}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleConvertOs(req)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#123E68]"
-                        >
-                          <FilePlus2 className="w-3.5 h-3.5" />
-                          Converter em OS
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {tab === 'orders' && (
-          <div className="space-y-4">
-            {!ordersLoaded ? (
-              <WorkOrderCardsSkeleton count={2} />
-            ) : workOrders.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-600">
-                Nenhuma Ordem de Serviço criada ainda. Converta um pedido na aba Pedidos para gerar uma OS.
-              </div>
-            ) : (
-              workOrders.map((os) => (
-                <div key={os.id} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div>
-                      <p className="text-xs font-mono font-bold text-[#123E68] tabular-nums">
-                        {os.osNumber} · Cliente: {os.clientName}
-                      </p>
-                      <h3 className="text-base font-bold text-[#0B1F3A]">
-                        {os.equipmentName}
-                        {(os.brand || os.model) && (
-                          <span className="text-xs font-normal text-slate-500 ml-2">
-                            ({[os.brand, os.model].filter(Boolean).join(' ')})
-                          </span>
-                        )}
-                      </h3>
-                    </div>
-                    <select
-                      value={os.status}
-                      onChange={(e) => {
-                        const next = e.target.value as WorkOrderStatus;
-                        void handleUpdateWorkOrder(
-                          os,
-                          { status: next },
-                          `Ordem ${os.osNumber} actualizada para "${next}".`
-                        );
-                      }}
-                      className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white w-fit"
-                    >
-                      {OS_STATUSES.map((st) => (
-                        <option key={st} value={st}>{st}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Técnico atribuído
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Nome do técnico"
-                        defaultValue={os.assignedTechnician || ''}
-                        onBlur={(e) => {
-                          if (e.target.value !== (os.assignedTechnician || '')) {
-                            void handleUpdateWorkOrder(
-                              os,
-                              { assignedTechnician: e.target.value },
-                              `Técnico da ${os.osNumber} actualizado.`
-                            );
-                          }
-                        }}
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Orçamento (AOA)
-                      </label>
-                      <input
-                        type="number"
-                        defaultValue={os.quoteAmountAoa || 0}
-                        onBlur={(e) => {
-                          const val = Number(e.target.value);
-                          if (val !== (os.quoteAmountAoa || 0)) {
-                            void handleUpdateWorkOrder(
-                              os,
-                              { quoteAmountAoa: val },
-                              `Orçamento da ${os.osNumber} actualizado.`
-                            );
-                          }
-                        }}
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Estado do orçamento
-                      </label>
-                      <select
-                        value={os.quoteStatus}
-                        onChange={(e) => {
-                          const nextQuote = e.target.value as QuoteStatus;
-                          void handleUpdateWorkOrder(
-                            os,
-                            { quoteStatus: nextQuote },
-                            `Estado do orçamento da ${os.osNumber} actualizado para "${nextQuote}".`
-                          );
-                        }}
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
-                      >
-                        {['Pendente', 'Disponibilizado', 'Aprovado', 'Recusado'].map((qs) => (
-                          <option key={qs} value={qs}>{qs}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Diagnóstico técnico
-                      </label>
-                      <textarea
-                        rows={2}
-                        defaultValue={os.diagnosis || ''}
-                        onBlur={(e) => {
-                          if (e.target.value !== (os.diagnosis || '')) {
-                            void updateWorkOrderAdmin(
-                              os.id!,
-                              { diagnosis: e.target.value },
-                              user.uid,
-                              user.email || ''
-                            );
-                            setFeedback(`Diagnóstico da ${os.osNumber} guardado.`);
-                          }
-                        }}
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Notas técnicas / Documentos
-                      </label>
-                      <textarea
-                        rows={2}
-                        defaultValue={os.documentNotes || ''}
-                        onBlur={(e) => {
-                          if (e.target.value !== (os.documentNotes || '')) {
-                            void updateWorkOrderAdmin(
-                              os.id!,
-                              { documentNotes: e.target.value },
-                              user.uid,
-                              user.email || ''
-                            );
-                            setFeedback(`Notas da ${os.osNumber} guardadas.`);
-                          }
-                        }}
-                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {tab === 'clients' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <h2 className="text-lg font-bold text-[#0B1F3A] flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#123E68]" />
-                  Clientes Registados ({clients.length})
-                </h2>
-                <input
-                  type="text"
-                  placeholder="Filtrar cliente..."
-                  value={clientSearch}
-                  onChange={(e) => setClientSearch(e.target.value)}
-                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-300"
-                />
-              </div>
-              <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
-                {!clientsLoaded ? (
-                  <ClientRowsSkeleton count={4} />
-                ) : filteredClients.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-4">Nenhum cliente registado no Firestore ainda.</p>
-                ) : (
-                  filteredClients.map((c) => (
-                    <div key={c.id || c.uid} className="py-3 space-y-1">
-                      <p className="text-sm font-bold text-[#0B1F3A]">
-                        {c.fullName} {c.companyName ? `(${c.companyName})` : ''}
-                      </p>
-                      <p className="text-xs text-slate-600 tabular-nums">
-                        {c.phone} · {c.email} · {c.clientType}
-                      </p>
-                      {(c.municipality || c.address) && (
-                        <p className="text-xs text-slate-500">
-                          {[c.province, c.municipality, c.neighborhood, c.address].filter(Boolean).join(', ')}
-                        </p>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
             <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
               <h2 className="text-lg font-bold text-[#0B1F3A] flex items-center gap-2">
                 <Mail className="w-4 h-4 text-[#123E68]" />
@@ -1645,15 +912,6 @@ export function ErpAdminPage() {
                   <h2 className="text-lg font-bold text-[#0B1F3A]">
                     Publicar trabalho no Portfólio
                   </h2>
-                  {portfolioItems.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => void handleImportDefaultPortfolio()}
-                      className="text-xs font-semibold text-[#123E68] underline"
-                    >
-                      Importar exemplos base
-                    </button>
-                  )}
                 </div>
                 <p className="text-xs text-slate-500">
                   Sem dados pessoais, telefones ou números de série privados.
@@ -2938,9 +2196,9 @@ export function ErpAdminPage() {
                 { label: 'Visitas ao site', val: metrics?.totalPageViews ?? 0 },
                 { label: 'Visitantes únicos', val: metrics?.uniqueVisitors ?? 0 },
                 { label: 'Cliques WhatsApp', val: metrics?.whatsappClicks ?? 0 },
-                { label: 'Pedidos confirmados', val: confirmedCount },
-                { label: 'Pedidos cancelados', val: cancelledCount },
-                { label: 'Taxa de conversão', val: `${conversionRate}%` },
+                { label: 'Pedidos enviados ao ERP', val: metrics?.bookingSubmits ?? 0 },
+                { label: 'Conversas com a IA', val: metrics?.aiSessions ?? 0 },
+                { label: 'Pedidos / visitas', val: `${metrics && metrics.totalPageViews > 0 ? (((metrics.bookingSubmits ?? 0) / metrics.totalPageViews) * 100).toFixed(1) : '0.0'}%` },
               ].map((m) => (
                 <div key={m.label} className="bg-white border border-slate-200 rounded-xl p-4">
                   <p className="text-xs text-slate-500">{m.label}</p>
@@ -2975,7 +2233,7 @@ export function ErpAdminPage() {
               </div>
 
               <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-                <h2 className="text-base font-bold text-[#0B1F3A]">Registo de Auditoria ERP</h2>
+                <h2 className="text-base font-bold text-[#0B1F3A]">Registo de Auditoria do Site</h2>
                 <div className="divide-y divide-slate-100 text-xs max-h-64 overflow-y-auto">
                   {auditLogs.slice(0, 15).map((log) => (
                     <div key={log.id} className="py-2 space-y-0.5">

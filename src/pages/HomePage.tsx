@@ -157,13 +157,25 @@ export function HomePage() {
     <>
       <SEOHead
         title="Ama Tec — Assistência Técnica Profissional em Luanda | Reparação, Manutenção e Instalação"
-        description="AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU). Assistência técnica de equipamento electrónico doméstico, comercial e industrial em Luanda, Angola desde 2019."
+        description="AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU). Assistência técnica de equipamento electrónico doméstico, comercial e industrial em Luanda, Angola."
         path="/"
       />
 
       {/* Secção 1 — Hero principal */}
-      <section className="bg-[#0B1F3A] text-white">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+      <section className="relative isolate overflow-hidden bg-[#0B1F3A] text-white">
+        <img
+          src={
+            isSafeImageUrl(settings.heroImageUrl)
+              ? settings.heroImageUrl
+              : DEFAULT_SITE_SETTINGS.heroImageUrl
+          }
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 -z-20 w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 -z-10 bg-[#0B1F3A]/85" aria-hidden="true" />
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-28 pb-14 lg:pt-32 lg:pb-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center">
             <p className="text-xs font-medium tracking-wide text-[#F2B84B] mb-3">
               {settings.heroBadge || DEFAULT_SITE_SETTINGS.heroBadge}
@@ -228,7 +240,7 @@ export function HomePage() {
           <div className="lg:col-span-7 space-y-4">
             <p className="text-xs font-semibold text-[#123E68]">Sobre a empresa</p>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#0B1F3A] tracking-tight">
-              Experiência técnica desde 2019 ao serviço de particulares e empresas em Angola
+              Assistência técnica ao serviço de particulares e empresas em Angola
             </h2>
             <p className="text-slate-600 leading-relaxed">
               A <strong>{AMA_TEC_INFO.legalName}</strong> actua na assistência técnica de equipamentos electrónicos — abrangendo reparação, manutenção preventiva, manutenção correctiva e instalação.
@@ -497,6 +509,8 @@ export function HomePage() {
 
         {!portfolioLoaded ? (
           <PortfolioCardsSkeleton count={3} />
+        ) : portfolioShowcase.length === 0 ? (
+          <p className="text-sm text-slate-500 py-8 text-center">Os primeiros trabalhos documentados serão publicados em breve.</p>
         ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {portfolioShowcase.map((item) => (

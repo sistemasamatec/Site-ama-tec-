@@ -8,6 +8,8 @@ import { GoogleGenAI, Type, type FunctionDeclaration, type Content } from '@goog
 import { EQUIPMENT_CATALOG } from './src/data/catalog.ts';
 import { SERVICES_CATALOG } from './src/data/services.ts';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
+import { isErpConfigured, writeBookingToErp } from './server/erpBridge.ts';
+import { injectPageMeta, resolvePageMeta } from './server/seoMeta.ts';
 import type {
   PendingServerIntake,
   RequestSource,
@@ -15,32 +17,18 @@ import type {
 } from './src/types/erp.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
-const DATA_FILE = path.resolve(process.cwd(), '.erp_runtime_store.json');
-const UPLOADS_DIR = path.resolve(process.cwd(), '.erp_uploads');
+// DATA_DIR deve apontar para um volume persistente em produção (ex.: /data).
+// Sem isto, métricas, mensagens de contacto e imagens enviadas perdem-se a cada redeploy.
+const DATA_DIR = path.resolve(process.env.DATA_DIR || process.cwd());
+const DATA_FILE = path.join(DATA_DIR, '.erp_runtime_store.json');
+const UPLOADS_DIR = path.join(DATA_DIR, '.erp_uploads');
 const BUILTIN_IMAGES_DIR = path.resolve(process.cwd(), 'src/assets/images');
 
+if (!fs.existsSync(DATA_DIR)) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
-
-interface StatusMirrorEntry {
-  requestCode: string;
-  phoneHash6?: string;
-  phoneHash9?: string;
-  /** @deprecated Legacy field migrated automatically on sync; never written on new updates */
-  phoneDigits?: string;
-  equipmentName: string;
-  serviceMode: 'domicilio' | 'oficina' | 'empresa';
-  preferredDate: string;
-  preferredPeriod: 'manha' | 'tarde' | 'flexivel';
-  proposedDate?: string;
-  status: string;
-  assignedTechnician?: string;
-  linkedWorkOrderCode?: string;
-  quoteStatus?: string;
-  quoteAmountAoa?: number;
-  createdAtIso: string;
-  updatedAtIso: string;
 }
 
 interface EncryptedBlob {
@@ -53,8 +41,16 @@ interface PersistedRuntimeStore extends Partial<RuntimeStore> {
   encryptedSensitiveData?: EncryptedBlob;
 }
 
+/** `syncedToFirestore` = já gravado em `bookings` do ERP. */
+type QueuedIntake = PendingServerIntake & {
+  syncedToFirestore?: boolean;
+  erpBookingId?: string;
+  erpAttempts?: number;
+  erpLastError?: string;
+};
+
 interface RuntimeStore {
-  intakeQueue: (PendingServerIntake & { syncedToFirestore?: boolean })[];
+  intakeQueue: QueuedIntake[];
   contactMessages: {
     id: string;
     name: string;
@@ -63,7 +59,6 @@ interface RuntimeStore {
     message: string;
     createdAtIso: string;
   }[];
-  statusMirror: Record<string, StatusMirrorEntry>;
   publishedBlogSlugs: string[];
   metrics: {
     totalPageViews: number;
@@ -83,25 +78,8 @@ function getEncryptionKey(): Buffer | null {
   return crypto.createHash('sha256').update(`amatec-aes256:${secret}`).digest();
 }
 
-function getPhoneHmacSecret(): string {
-  const secret = (process.env.DATA_ENCRYPTION_KEY || process.env.ERP_WEBHOOK_SECRET || '').trim();
-  return secret
-    ? `amatec-phone-hmac:${secret}`
-    : `amatec-phone-hmac:${firebaseConfig.projectId}:${firebaseConfig.firestoreDatabaseId}`;
-}
 
-function hashPhoneDigits(digits: string): string {
-  return crypto.createHmac('sha256', getPhoneHmacSecret()).update(digits).digest('hex');
-}
 
-function safeTimingEqualHex(a: string, b: string): boolean {
-  if (!a || !b || a.length !== b.length) return false;
-  try {
-    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
-  } catch {
-    return false;
-  }
-}
 
 function encryptSensitiveJson(payload: unknown, key: Buffer): EncryptedBlob {
   const iv = crypto.randomBytes(12);
@@ -152,7 +130,6 @@ function loadStore(): RuntimeStore {
       return {
         intakeQueue,
         contactMessages,
-        statusMirror: parsed.statusMirror && typeof parsed.statusMirror === 'object' ? parsed.statusMirror : {},
         publishedBlogSlugs: Array.isArray(parsed.publishedBlogSlugs) ? parsed.publishedBlogSlugs : [],
         metrics: {
           totalPageViews: parsed.metrics?.totalPageViews || 0,
@@ -172,7 +149,6 @@ function loadStore(): RuntimeStore {
   return {
     intakeQueue: [],
     contactMessages: [],
-    statusMirror: {},
     publishedBlogSlugs: [],
     metrics: {
       totalPageViews: 0,
@@ -199,7 +175,6 @@ function saveStore(currentStore: RuntimeStore): void {
             },
             encKey
           ),
-          statusMirror: currentStore.statusMirror,
           publishedBlogSlugs: currentStore.publishedBlogSlugs,
           metrics: currentStore.metrics,
         }
@@ -446,14 +421,6 @@ async function lookupFirebaseUser(
   }
 }
 
-async function verifyVerifiedUserBearer(
-  req: Request,
-  res: Response
-): Promise<{ localId: string; email?: string } | null> {
-  const user = await lookupFirebaseUser(req, res, 'auth-user');
-  if (!user) return null;
-  return { localId: user.localId, email: user.email };
-}
 
 async function verifyAdminBearer(req: Request, res: Response): Promise<boolean> {
   const ip = req.ip || 'unknown';
@@ -532,7 +499,7 @@ interface IntakeInput {
 }
 
 function registerErpIntake(input: IntakeInput): {
-  record: PendingServerIntake;
+  record: QueuedIntake;
   deduplicated: boolean;
 } {
   const key = sanitizeText(input.idempotencyKey, 128) || crypto.randomUUID();
@@ -541,7 +508,7 @@ function registerErpIntake(input: IntakeInput): {
     return { record: existing, deduplicated: true };
   }
 
-  const record: PendingServerIntake & { syncedToFirestore?: boolean } = {
+  const record: QueuedIntake = {
     id: `req_${crypto.randomBytes(8).toString('hex')}`,
     requestCode: generateRequestCode(),
     idempotencyKey: key,
@@ -588,26 +555,68 @@ function registerErpIntake(input: IntakeInput): {
     syncedToFirestore: false,
   };
 
-  const phoneDigitsClean = digitsOnly(record.phone);
   store.intakeQueue.unshift(record);
-  store.statusMirror[record.requestCode.toUpperCase()] = {
-    requestCode: record.requestCode,
-    phoneHash6: phoneDigitsClean.length >= 6 ? hashPhoneDigits(phoneDigitsClean.slice(-6)) : undefined,
-    phoneHash9: phoneDigitsClean.length >= 6 ? hashPhoneDigits(phoneDigitsClean.slice(-9)) : undefined,
-    equipmentName: record.equipmentName,
-    serviceMode: record.serviceMode,
-    preferredDate: record.preferredDate,
-    preferredPeriod: record.preferredPeriod,
-    status: record.status,
-    createdAtIso: record.createdAtIso,
-    updatedAtIso: record.createdAtIso,
-  };
   store.metrics.bookingSubmits += 1;
   store.metrics.recentSources[record.source] = (store.metrics.recentSources[record.source] || 0) + 1;
   saveStore(store);
   dispatchErpWebhook('erp.request.created', record);
 
   return { record, deduplicated: false };
+}
+
+
+/** Grava o pedido em `bookings` do ERP. Idempotente (ID determinístico por idempotencyKey). */
+async function syncIntakeToErp(rec: QueuedIntake): Promise<boolean> {
+  if (rec.syncedToFirestore) return true;
+  if (!isErpConfigured()) return false;
+  try {
+    const out = await writeBookingToErp(rec);
+    rec.syncedToFirestore = true;
+    rec.erpBookingId = out.id;
+    rec.erpLastError = undefined;
+    saveStore(store);
+    return true;
+  } catch (err) {
+    rec.erpAttempts = (rec.erpAttempts || 0) + 1;
+    rec.erpLastError = (err instanceof Error ? err.message : 'erro desconhecido').slice(0, 200);
+    saveStore(store);
+    console.warn(`Falha ao gravar pedido ${rec.requestCode} no ERP (tentativa ${rec.erpAttempts}): ${rec.erpLastError}`);
+    return false;
+  }
+}
+
+/** Reenvia pedidos que falharam. Corre em segundo plano; nunca duplica (ID determinístico). */
+async function retryPendingErpSync(): Promise<void> {
+  if (!isErpConfigured()) return;
+  const pending = store.intakeQueue.filter((r) => !r.syncedToFirestore && (r.erpAttempts || 0) < 200).slice(0, 20);
+  for (const rec of pending) {
+    await syncIntakeToErp(rec);
+  }
+}
+
+/** Valida o token Cloudflare Turnstile. Sem TURNSTILE_SECRET a verificação fica desligada (só desenvolvimento). */
+async function verifyTurnstile(token: unknown, ip: string): Promise<boolean> {
+  const secret = (process.env.TURNSTILE_SECRET || '').trim();
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('TURNSTILE_SECRET não definido: formulários sem captcha.');
+    }
+    return true;
+  }
+  const t = typeof token === 'string' ? token.slice(0, 2048) : '';
+  if (!t) return false;
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret, response: t, remoteip: ip }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const d = (await r.json()) as { success?: boolean };
+    return d.success === true;
+  } catch {
+    return false;
+  }
 }
 
 // Gemini AI Client (Server-Side Only)
@@ -770,8 +779,8 @@ async function startServer() {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     const scriptSrc = isProd
-      ? "script-src 'self' https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com"
-      : "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com";
+      ? "script-src 'self' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com"
+      : "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com";
     const connectSrc = isProd
       ? "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com"
       : "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com";
@@ -784,7 +793,7 @@ async function startServer() {
         "font-src 'self' data: https://fonts.gstatic.com",
         "img-src 'self' data: blob: https:",
         connectSrc,
-        "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://www.youtube.com https://www.youtube-nocookie.com",
+        "frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com https://*.firebaseapp.com https://www.youtube.com https://www.youtube-nocookie.com",
         "object-src 'none'",
         "base-uri 'self'",
         "frame-ancestors 'self'",
@@ -1017,57 +1026,6 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Admin status mirror sync (keeps guest tracking up to date with Firestore changes without storing raw phone PII)
-  app.post('/api/admin/status-sync', async (req: Request, res: Response) => {
-    if (!(await verifyAdminBearer(req, res))) return;
-    if (!isPlainObject(req.body)) {
-      res.status(400).json({ error: 'Payload inválido.' });
-      return;
-    }
-    const body = req.body as Record<string, unknown>;
-    const requestCode = sanitizeText(body.requestCode, 40).toUpperCase();
-    if (!requestCode || !/^[A-Z0-9-]{4,40}$/.test(requestCode)) {
-      res.status(400).json({ error: 'Código do pedido inválido ou em falta.' });
-      return;
-    }
-    const prev = store.statusMirror[requestCode];
-    const suppliedDigits = sanitizeText(body.phone, 32) ? digitsOnly(String(body.phone)) : '';
-    const phoneHash6 =
-      suppliedDigits.length >= 6
-        ? hashPhoneDigits(suppliedDigits.slice(-6))
-        : prev?.phoneHash6 || (prev?.phoneDigits && prev.phoneDigits.length >= 6 ? hashPhoneDigits(prev.phoneDigits.slice(-6)) : undefined);
-    const phoneHash9 =
-      suppliedDigits.length >= 6
-        ? hashPhoneDigits(suppliedDigits.slice(-9))
-        : prev?.phoneHash9 || (prev?.phoneDigits && prev.phoneDigits.length >= 6 ? hashPhoneDigits(prev.phoneDigits.slice(-9)) : undefined);
-
-    store.statusMirror[requestCode] = {
-      requestCode,
-      phoneHash6,
-      phoneHash9,
-      equipmentName: sanitizeText(body.equipmentName, 140) || prev?.equipmentName || 'Equipamento Electrónico',
-      serviceMode:
-        body.serviceMode === 'domicilio' || body.serviceMode === 'empresa' || body.serviceMode === 'oficina'
-          ? body.serviceMode
-          : (prev?.serviceMode || 'oficina'),
-      preferredDate: sanitizeText(body.preferredDate, 32) || prev?.preferredDate || '',
-      preferredPeriod:
-        body.preferredPeriod === 'manha' || body.preferredPeriod === 'tarde' || body.preferredPeriod === 'flexivel'
-          ? body.preferredPeriod
-          : (prev?.preferredPeriod || 'flexivel'),
-      proposedDate: sanitizeText(body.proposedDate, 32) || prev?.proposedDate,
-      status: sanitizeText(body.status, 60) || prev?.status || 'Pendente de confirmação',
-      assignedTechnician: sanitizeText(body.assignedTechnician, 120) || prev?.assignedTechnician,
-      linkedWorkOrderCode: sanitizeText(body.linkedWorkOrderCode, 40) || prev?.linkedWorkOrderCode,
-      quoteStatus: sanitizeText(body.quoteStatus, 40) || prev?.quoteStatus,
-      quoteAmountAoa: typeof body.quoteAmountAoa === 'number' && Number.isFinite(body.quoteAmountAoa) && body.quoteAmountAoa >= 0 ? body.quoteAmountAoa : prev?.quoteAmountAoa,
-      createdAtIso: prev?.createdAtIso || new Date().toISOString(),
-      updatedAtIso: new Date().toISOString(),
-    };
-    saveStore(store);
-    res.json({ ok: true });
-  });
-
   // Admin dynamic sitemap sync for published blog articles
   app.post('/api/admin/seo-sync', async (req: Request, res: Response) => {
     if (!(await verifyAdminBearer(req, res))) return;
@@ -1089,11 +1047,19 @@ async function startServer() {
 
   // Health
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, service: 'amatec-erp-gateway', timestamp: new Date().toISOString() });
+    res.json({
+      ok: true,
+      service: 'amatec-erp-gateway',
+      timestamp: new Date().toISOString(),
+      erpConfigured: isErpConfigured(),
+      erpPending: store.intakeQueue.filter((r) => !r.syncedToFirestore).length,
+      captcha: Boolean((process.env.TURNSTILE_SECRET || '').trim()),
+      persistentDataDir: Boolean(process.env.DATA_DIR),
+    });
   });
 
   // Submit ERP request from Website form
-  app.post('/api/erp/requests', (req: Request, res: Response) => {
+  app.post('/api/erp/requests', async (req: Request, res: Response) => {
     const ip = req.ip || 'unknown';
     if (!checkRateLimit(ip, 25, 60_000)) {
       res.status(429).json({ error: 'Demasiados pedidos. Aguarde um minuto antes de tentar novamente.' });
@@ -1115,6 +1081,11 @@ async function startServer() {
         res.status(400).json({ error: 'Envio demasiado rápido. Verifique os dados e tente novamente.' });
         return;
       }
+    }
+
+    if (!(await verifyTurnstile(body.turnstileToken, req.ip || ''))) {
+      res.status(400).json({ error: 'Verificação anti-spam falhou. Recarregue a página e tente novamente.' });
+      return;
     }
 
     const fullName = sanitizeText(body.fullName, 120);
@@ -1185,178 +1156,39 @@ async function startServer() {
       consentAccepted,
     });
 
-    res.status(result.deduplicated ? 200 : 201).json({
-      ok: true,
-      deduplicated: result.deduplicated,
-      requestCode: result.record.requestCode,
-      status: result.record.status,
-    });
-  });
-
-  // Mark request as synced when authenticated verified client already wrote directly to Firestore
-  app.post('/api/erp/requests/confirm-client-sync', async (req: Request, res: Response) => {
-    const verifiedUser = await verifyVerifiedUserBearer(req, res);
-    if (!verifiedUser) return;
-    if (!isPlainObject(req.body)) {
-      res.status(400).json({ error: 'Payload inválido.' });
-      return;
-    }
-    const body = req.body as { idempotencyKey?: string; requestCode?: string };
-    const key = sanitizeText(body.idempotencyKey, 128);
-    const code = sanitizeText(body.requestCode, 40).toUpperCase();
-    if (!key || !code) {
-      res.status(400).json({ error: 'Chave ou código em falta.' });
-      return;
-    }
-    const target = store.intakeQueue.find(
-      (r) => r.idempotencyKey === key && r.requestCode.toUpperCase() === code
-    );
-    if (!target) {
-      res.status(404).json({ error: 'Registo não encontrado.' });
-      return;
-    }
-    if (
-      verifiedUser.email &&
-      target.email &&
-      target.email.toLowerCase() !== verifiedUser.email.toLowerCase()
-    ) {
-      res.status(403).json({ error: 'Não autorizado a confirmar este registo.' });
-      return;
-    }
-    target.syncedToFirestore = true;
-    saveStore(store);
-    res.json({ ok: true });
-  });
-
-  // Guest status lookup by unique requestCode + phone (without exposing private PII)
-  app.post('/api/erp/track', (req: Request, res: Response) => {
-    setNoStoreHeaders(res);
-    const ip = req.ip || 'unknown';
-    const trackLockKey = `track-fail:${ip}`;
-    const lockSec = isAuthLockedOut(trackLockKey);
-    if (lockSec > 0) {
-      res.setHeader('Retry-After', String(lockSec));
-      res.status(429).json({ error: 'Demasiadas tentativas sem sucesso. Aguarde alguns minutos.' });
-      return;
-    }
-    if (!checkRateLimit(`track:${ip}`, 15, 60_000)) {
-      res.status(429).json({ error: 'Demasiadas consultas. Aguarde um minuto.' });
-      return;
-    }
-    if (!isPlainObject(req.body)) {
-      res.status(400).json({ error: 'Consulta inválida.' });
-      return;
-    }
-    const body = req.body as { requestCode?: string; phone?: string };
-    const code = sanitizeText(body.requestCode, 40).toUpperCase();
-    const phoneInputDigits = digitsOnly(sanitizeText(body.phone, 32));
-    if (!code || !/^[A-Z0-9-]{4,40}$/.test(code) || phoneInputDigits.length < 6) {
-      res.status(400).json({ error: 'Indique o código do pedido e pelo menos 6 dígitos do telefone.' });
-      return;
-    }
-
-    const inputHash6 = hashPhoneDigits(phoneInputDigits.slice(-6));
-    const inputHash9 = hashPhoneDigits(phoneInputDigits.slice(-9));
-
-    const mirror = store.statusMirror[code];
-    const fallbackIntake = !mirror
-      ? store.intakeQueue.find((r) => r.requestCode.toUpperCase() === code)
-      : undefined;
-
-    if (!mirror && !fallbackIntake) {
-      recordAuthFailure(trackLockKey, 6, 3 * 60_000);
-      res.status(404).json({ error: 'Pedido não encontrado. Confirme o código AT-XXXX.' });
-      return;
-    }
-
-    let matches = false;
-    if (mirror) {
-      if (mirror.phoneHash6 && safeTimingEqualHex(mirror.phoneHash6, inputHash6)) {
-        matches = true;
-      } else if (mirror.phoneHash9 && safeTimingEqualHex(mirror.phoneHash9, inputHash9)) {
-        matches = true;
-      } else if (mirror.phoneDigits) {
-        const storedDigits = mirror.phoneDigits;
-        const storedHash6 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-6)) : '';
-        const storedHash9 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-9)) : '';
-        matches =
-          safeTimingEqualHex(storedHash6, inputHash6) ||
-          safeTimingEqualHex(storedHash9, inputHash9);
-      }
-    } else if (fallbackIntake) {
-      const storedDigits = digitsOnly(fallbackIntake.phone);
-      const storedHash6 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-6)) : '';
-      const storedHash9 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-9)) : '';
-      matches =
-        safeTimingEqualHex(storedHash6, inputHash6) ||
-        safeTimingEqualHex(storedHash9, inputHash9);
-    }
-
-    if (!matches) {
-      recordAuthFailure(trackLockKey, 6, 3 * 60_000);
-      res.status(404).json({ error: 'Código e telefone não correspondem a um pedido registado.' });
-      return;
-    }
-
-    clearAuthFailures(trackLockKey);
-
-    if (mirror) {
-      res.json({
-        ok: true,
-        tracking: {
-          requestCode: mirror.requestCode,
-          equipmentName: mirror.equipmentName,
-          serviceMode: mirror.serviceMode,
-          preferredDate: mirror.preferredDate,
-          preferredPeriod: mirror.preferredPeriod,
-          proposedDate: mirror.proposedDate,
-          status: mirror.status,
-          assignedTechnician: mirror.assignedTechnician,
-          linkedWorkOrderCode: mirror.linkedWorkOrderCode,
-          quoteStatus: mirror.quoteStatus,
-          quoteAmountAoa: mirror.quoteAmountAoa,
-          updatedAtIso: mirror.updatedAtIso,
-        },
+    if (process.env.NODE_ENV === 'production' && !isErpConfigured()) {
+      // Falha fechada: em produção, sem ligação ao ERP o pedido não pode ser dado como registado.
+      console.error('ERP_FIREBASE_* em falta: pedido recusado para não perder o lead.');
+      res.status(503).json({
+        error:
+          'O registo online está temporariamente indisponível. Contacte-nos pelo WhatsApp para agendar a sua assistência.',
+        requestCode: result.record.requestCode,
       });
       return;
     }
 
-    res.json({
+    if (isErpConfigured() && !result.record.syncedToFirestore) {
+      const synced = await syncIntakeToErp(result.record);
+      if (!synced) {
+        // Não confirmamos sucesso ao cliente se o ERP não recebeu o pedido. O reenvio com a
+        // mesma idempotencyKey (ou o retry em segundo plano) grava sem duplicar.
+        res.status(503).json({
+          error:
+            'Não foi possível registar o pedido neste momento. Tente novamente dentro de instantes ou contacte-nos pelo WhatsApp.',
+          queued: true,
+          requestCode: result.record.requestCode,
+        });
+        return;
+      }
+    }
+
+    res.status(result.deduplicated ? 200 : 201).json({
       ok: true,
-      tracking: {
-        requestCode: fallbackIntake!.requestCode,
-        equipmentName: fallbackIntake!.equipmentName,
-        serviceMode: fallbackIntake!.serviceMode,
-        preferredDate: fallbackIntake!.preferredDate,
-        preferredPeriod: fallbackIntake!.preferredPeriod,
-        status: fallbackIntake!.status,
-        updatedAtIso: fallbackIntake!.createdAtIso,
-      },
+      erpSynced: result.record.syncedToFirestore === true,
+      deduplicated: result.deduplicated,
+      requestCode: result.record.requestCode,
+      status: result.record.status,
     });
-  });
-
-  // Get server intake queue (for Admin ERP synchronization into Firestore)
-  app.get('/api/erp/intake', async (req: Request, res: Response) => {
-    if (!(await verifyAdminBearer(req, res))) return;
-    const pending = store.intakeQueue.filter((item) => !item.syncedToFirestore);
-    res.json({ ok: true, pending, totalQueue: store.intakeQueue.length });
-  });
-
-  app.post('/api/erp/intake/:id/mark-synced', async (req: Request, res: Response) => {
-    if (!(await verifyAdminBearer(req, res))) return;
-    const id = sanitizeText(req.params.id, 64);
-    if (!/^req_[a-z0-9]+$/i.test(id)) {
-      res.status(400).json({ error: 'Identificador inválido.' });
-      return;
-    }
-    const target = store.intakeQueue.find((r) => r.id === id);
-    if (!target) {
-      res.status(404).json({ error: 'Registo não encontrado.' });
-      return;
-    }
-    target.syncedToFirestore = true;
-    saveStore(store);
-    res.json({ ok: true });
   });
 
   // Contact form endpoints
@@ -1382,7 +1214,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.post('/api/contact', (req: Request, res: Response) => {
+  app.post('/api/contact', async (req: Request, res: Response) => {
     const ip = req.ip || 'unknown';
     if (!checkRateLimit(ip, 20, 60_000)) {
       res.status(429).json({ error: 'Demasiados envios. Aguarde um momento.' });
@@ -1403,6 +1235,10 @@ async function startServer() {
         res.status(400).json({ error: 'Envio demasiado rápido. Aguarde um segundo e tente novamente.' });
         return;
       }
+    }
+    if (!(await verifyTurnstile(body.turnstileToken, req.ip || ''))) {
+      res.status(400).json({ error: 'Verificação anti-spam falhou. Recarregue a página e tente novamente.' });
+      return;
     }
     const name = sanitizeText(body.name, 120);
     const contact = sanitizeText(body.contact, 120);
@@ -1547,7 +1383,7 @@ async function startServer() {
       const rawCurrentPath = sanitizeText(body.currentPath, 120);
       const safeCurrentPath = rawCurrentPath.startsWith('/') ? rawCurrentPath.split('?')[0] : '/';
 
-      const systemInstruction = `És o Assistente Técnico e Comercial IA oficial da AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), localizada em Golf 2, Rua dos Príncipes, Luanda, Angola (WhatsApp +244 930 372 597, email geral@amatec.ao, desde 2019, NIF 5001399837).
+      const systemInstruction = `És o Assistente Técnico e Comercial IA oficial da AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), localizada em Golf 2, Rua dos Príncipes, Luanda, Angola (WhatsApp +244 930 372 597, email geral@amatec.ao, NIF 5001399837).
 Responde sempre em Português de Angola claro, educado, técnico e objectivo.
 As tuas 3 funções principais são:
 1. Analisar o problema relatado pelo visitante, pesquisar o equipamento/serviço no catálogo oficial usando 'searchEquipmentCatalog' e orientar sobre segurança eléctrica e se o atendimento é ao domicílio, oficina ou empresa.
@@ -1612,8 +1448,29 @@ Página actual do visitante: ${safeCurrentPath}`;
                   },
                 },
               });
+            } else if (
+              String(args.fullName || '').trim().length < 2 ||
+              digitsOnly(String(args.phone || '')).length < 6 ||
+              !EMAIL_REGEX.test(String(args.email || '').trim()) ||
+              String(args.problemDescription || '').trim().length < 5
+            ) {
+              toolParts.push({
+                functionResponse: {
+                  id: call.id,
+                  name: 'elevateRequestToErp',
+                  response: {
+                    ok: false,
+                    error: 'Dados incompletos: peça ao cliente nome completo, telefone, email válido e descrição da avaria.',
+                  },
+                },
+              });
             } else {
+              const aiKey = crypto
+                .createHash('sha1')
+                .update(`${digitsOnly(String(args.phone || ''))}|${String(args.equipmentName || '')}|${String(args.preferredDate || '')}`)
+                .digest('hex');
               const intake = registerErpIntake({
+                idempotencyKey: `ai_${aiKey}`,
                 source: 'AI_AGENT',
                 fullName: String(args.fullName || ''),
                 phone: String(args.phone || ''),
@@ -1635,8 +1492,22 @@ Página actual do visitante: ${safeCurrentPath}`;
                 preferredPeriod: (args.preferredPeriod as 'manha' | 'tarde' | 'flexivel') || 'flexivel',
                 consentAccepted: true,
               });
+              const aiSynced = isErpConfigured() ? await syncIntakeToErp(intake.record) : true;
+              if (!aiSynced) {
+                toolParts.push({
+                  functionResponse: {
+                    id: call.id,
+                    name: 'elevateRequestToErp',
+                    response: {
+                      ok: false,
+                      error: 'O pedido não pôde ser registado agora. Peça ao cliente para contactar a Ama Tec pelo WhatsApp.',
+                    },
+                  },
+                });
+                continue;
+              }
               createdRequests.push(intake.record);
-              suggestedLinks.push({ label: 'Portal do Cliente', url: '/portal-cliente' });
+              suggestedLinks.push({ label: 'Acompanhar assistência', url: '/portal-cliente' });
               toolParts.push({
                 functionResponse: {
                   id: call.id,
@@ -1714,6 +1585,7 @@ Página actual do visitante: ${safeCurrentPath}`;
         'Allow: /',
         'Disallow: /erp-admin',
         'Disallow: /admin',
+        'Disallow: /login',
         'Disallow: /login-admin',
         'Disallow: /api/',
         `Sitemap: ${base}/sitemap.xml`,
@@ -1731,11 +1603,11 @@ Página actual do visitante: ${safeCurrentPath}`;
       '/agendamento',
       '/como-funciona',
       '/portfolio',
-      '/galeria',
       '/resultados',
       '/blog',
       '/contactos',
       '/politica-de-privacidade',
+      '/cookies',
       '/portal-cliente',
     ];
     const blogRoutes = store.publishedBlogSlugs
@@ -1769,10 +1641,23 @@ Página actual do visitante: ${safeCurrentPath}`;
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.use(express.static(distDir, { index: false, maxAge: '1h' }));
+    const indexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+    // SPA com meta tags por rota no HTML inicial (WhatsApp/Facebook/Google sem JavaScript)
+    app.get('*', (req: Request, res: Response) => {
+      const meta = resolvePageMeta(req.path);
+      res
+        .status(meta.status)
+        .type('html')
+        .send(injectPageMeta(indexHtml, meta, getCanonicalBase()));
     });
+  }
+
+  if (isErpConfigured()) {
+    void retryPendingErpSync();
+    setInterval(() => void retryPendingErpSync(), 60_000).unref();
+  } else {
+    console.warn('ERP não configurado (ERP_FIREBASE_*): pedidos ficam só na fila local deste servidor.');
   }
 
   app.listen(PORT, '0.0.0.0', () => {

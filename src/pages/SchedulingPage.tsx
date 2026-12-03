@@ -6,15 +6,13 @@ import {
   ShieldCheck,
   AlertCircle,
   Loader2,
-  LogIn,
 } from 'lucide-react';
+import { TurnstileWidget, TURNSTILE_SITE_KEY } from '../components/TurnstileWidget';
 import { SEOHead } from '../components/SEOHead';
 import { EQUIPMENT_CATALOG, findEquipmentBySlug } from '../data/catalog';
 import { findServiceBySlug } from '../data/services';
 import { ANGOLA_PROVINCES, LUANDA_MUNICIPALITIES } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
-import { signInWithGoogle } from '../lib/firebase';
-import { submitRequestToFirestore, upsertClientProfile } from '../lib/erpService';
 import type { ClientType, PreferredPeriod, ServiceMode } from '../types/erp';
 
 export function SchedulingPage() {
@@ -72,12 +70,12 @@ export function SchedulingPage() {
   const [honeypot, setHoneypot] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<{
     requestCode: string;
     status: string;
     equipmentName: string;
-    syncedToPortal: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -190,6 +188,11 @@ export function SchedulingPage() {
       return;
     }
 
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setErrorMsg('Confirme a verificação anti-spam antes de enviar.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const apiRes = await fetch('/api/erp/requests', {
@@ -224,6 +227,7 @@ export function SchedulingPage() {
           consentAccepted: true,
           honeypot,
           formLoadedAt,
+          turnstileToken,
         }),
       });
 
@@ -232,73 +236,10 @@ export function SchedulingPage() {
         throw new Error(apiData.error || 'Falha na validação do pedido.');
       }
 
-      let syncedToPortal = false;
-      if (user && user.emailVerified) {
-        await upsertClientProfile(
-          user.uid,
-          {
-            fullName: fullName.trim(),
-            phone: phone.trim(),
-            whatsapp: (whatsapp || phone).trim(),
-            email: email.trim(),
-            clientType,
-            companyName: companyName.trim(),
-            province,
-            municipality,
-            neighborhood: neighborhood.trim(),
-            address: address.trim(),
-            consentAccepted: true,
-          }
-        );
-
-        await submitRequestToFirestore({
-          requestCode: apiData.requestCode,
-          idempotencyKey,
-          source: 'WEBSITE',
-          clientUid: user.uid,
-          fullName: fullName.trim(),
-          phone: phone.trim(),
-          whatsapp: (whatsapp || phone).trim(),
-          email: email.trim(),
-          clientType,
-          companyName: companyName.trim(),
-          equipmentSlug: selectedEquipmentObj?.slug || 'outro-equipamento',
-          equipmentName: resolvedEquipmentName,
-          equipmentCategory: equipmentCategory || 'Equipamento Electrónico',
-          brand: brand.trim(),
-          model: model.trim(),
-          serialNumber: serialNumber.trim(),
-          problemDescription: problemDescription.trim(),
-          attachmentNames,
-          attachmentUrls,
-          serviceMode,
-          province,
-          municipality,
-          neighborhood: neighborhood.trim(),
-          address: address.trim(),
-          preferredDate,
-          preferredPeriod,
-          notes: notes.trim(),
-          status: 'Pendente de confirmação',
-          consentAccepted: true,
-        });
-        const idToken = await user.getIdToken();
-        void fetch('/api/erp/requests/confirm-client-sync', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({ idempotencyKey, requestCode: apiData.requestCode }),
-        }).catch(() => undefined);
-        syncedToPortal = true;
-      }
-
       setSubmittedResult({
         requestCode: apiData.requestCode,
         status: apiData.status || 'Pendente de confirmação',
         equipmentName: resolvedEquipmentName,
-        syncedToPortal,
       });
     } catch (err) {
       setErrorMsg(
@@ -364,21 +305,12 @@ export function SchedulingPage() {
             </p>
 
             <div className="flex flex-wrap gap-3 pt-2">
-              {submittedResult.syncedToPortal ? (
-                <Link
-                  to="/portal-cliente"
-                  className="px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68]"
-                >
-                  Acompanhar no Portal do Cliente
-                </Link>
-              ) : (
-                <Link
-                  to="/portal-cliente"
-                  className="px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68]"
-                >
-                  Aceder ao Portal do Cliente
-                </Link>
-              )}
+              <Link
+                to="/portal-cliente"
+                className="px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68]"
+              >
+                Acompanhar a minha assistência
+              </Link>
               <a
                 href={whatsappConfirmHref}
                 target="_blank"
@@ -424,27 +356,6 @@ export function SchedulingPage() {
       </section>
 
       <section className="max-w-[1000px] mx-auto px-4 sm:px-6 py-10">
-        {!user && (
-          <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-bold text-[#0B1F3A]">
-                Quer acompanhar o estado e orçamentos no Portal do Cliente?
-              </p>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Pode autenticar-se com Google agora para vincular este pedido directamente à sua conta, ou continuar como visitante.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void signInWithGoogle()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#123E68] text-white text-xs font-semibold hover:bg-[#0B1F3A] whitespace-nowrap shrink-0"
-            >
-              <LogIn className="w-4 h-4" />
-              Entrar com Google
-            </button>
-          </div>
-        )}
-
         <form
           onSubmit={handleSubmit}
           className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-10 space-y-8"
@@ -850,7 +761,7 @@ export function SchedulingPage() {
                   maxLength={100}
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
-                  placeholder="Ex: Golf 2, Maianga, Kilamba"
+                  placeholder="Ex: Golf 2, Kilamba Kiaxi"
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-[#0B1F3A]"
                 />
               </div>
@@ -937,6 +848,7 @@ export function SchedulingPage() {
             </label>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <TurnstileWidget onToken={setTurnstileToken} />
               <p className="text-xs text-slate-500 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#123E68]" />
                 Envio protegido e idempotente para o ERP Ama Tec

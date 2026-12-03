@@ -119,7 +119,7 @@ export function CommandMenu() {
 
     const pages: CommandItem[] = [
       { id: 'pg-home', group: 'Páginas', label: 'Página Inicial', subtitle: 'Visão geral Ama Tec Luanda', keywords: 'inicio home principal', to: '/', icon: 'page' },
-      { id: 'pg-about', group: 'Páginas', label: 'Sobre Nós', subtitle: 'História desde 2019 e valores técnicos', keywords: 'sobre empresa historia nif', to: '/sobre-nos', icon: 'page' },
+      { id: 'pg-about', group: 'Páginas', label: 'Sobre Nós', subtitle: 'Quem somos e valores técnicos', keywords: 'sobre empresa historia nif', to: '/sobre-nos', icon: 'page' },
       { id: 'pg-how', group: 'Páginas', label: 'Como Funciona', subtitle: 'Fluxo de diagnóstico, orçamento e reparação', keywords: 'processo fluxo garantia etapas', to: '/como-funciona', icon: 'page' },
       { id: 'pg-portfolio', group: 'Páginas', label: 'Portfólio & Galeria', subtitle: 'Intervenções documentadas em fotos e vídeos', keywords: 'portfolio galeria fotos trabalhos casos antes depois', to: '/portfolio', icon: 'page' },
       { id: 'pg-videos', group: 'Páginas', label: 'Galeria de Vídeos (YouTube & Redes Sociais)', subtitle: 'Vídeos técnicos e canais oficiais Ama Tec', keywords: 'videos youtube facebook instagram tiktok linkedin galeria', to: '/portfolio?aba=videos', icon: 'page' },

@@ -35,8 +35,8 @@ export function ResultsPage() {
 
   const pillars = [
     {
-      title: 'Desde 2019 em actividade contínua',
-      detail: 'Experiência acumulada em equipamentos domésticos, comerciais e industriais em Luanda.',
+      title: 'Equipamentos domésticos, comerciais e industriais',
+      detail: 'Assistência técnica a particulares e empresas em Luanda.',
     },
     {
       title: 'Orçamento prévio obrigatório',
@@ -52,7 +52,7 @@ export function ResultsPage() {
     <>
       <SEOHead
         title="Resultados e Qualidade Técnica | Ama Tec Luanda"
-        description="Resultados documentados, padrões operacionais e histórico técnico da Ama Tec desde 2019 em Luanda."
+        description="Resultados documentados, padrões operacionais e histórico técnico da Ama Tec em Luanda."
         path="/resultados"
       />
 
@@ -96,6 +96,8 @@ export function ResultsPage() {
 
           {!loaded ? (
             <ResultsCasesSkeleton count={3} />
+          ) : cases.length === 0 ? (
+            <p className="text-sm text-slate-500 py-8 text-center">Os primeiros trabalhos documentados serão publicados em breve.</p>
           ) : (
           <div className="divide-y divide-slate-200">
             {cases.map((c) => (

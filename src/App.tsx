@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { AppProvider } from './context/AppContext';
 import { ToastProvider } from './context/ToastContext';
@@ -24,6 +24,7 @@ const ResultsPage = lazy(() => import('./pages/ResultsPage').then((m) => ({ defa
 const BlogPage = lazy(() => import('./pages/BlogPage').then((m) => ({ default: m.BlogPage })));
 const ContactPage = lazy(() => import('./pages/ContactPage').then((m) => ({ default: m.ContactPage })));
 const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
+const CookiesPage = lazy(() => import('./pages/CookiesPage').then((m) => ({ default: m.CookiesPage })));
 const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage').then((m) => ({ default: m.ClientPortalPage })));
 const ErpAdminPage = lazy(() => import('./pages/ErpAdminPage').then((m) => ({ default: m.ErpAdminPage })));
 
@@ -86,18 +87,19 @@ export default function App() {
                     <Route path="/agendamento" element={<SchedulingPage />} />
                     <Route path="/como-funciona" element={<HowItWorksPage />} />
                     <Route path="/portfolio" element={<PortfolioPage />} />
-                    <Route path="/galeria" element={<PortfolioPage />} />
+                    <Route path="/galeria" element={<Navigate to="/portfolio" replace />} />
                     <Route path="/resultados" element={<ResultsPage />} />
                     <Route path="/blog" element={<BlogPage />} />
                     <Route path="/blog/:slug" element={<BlogPage />} />
                     <Route path="/contactos" element={<ContactPage />} />
                     <Route path="/politica-de-privacidade" element={<PrivacyPolicyPage />} />
+                    <Route path="/cookies" element={<CookiesPage />} />
                     <Route path="/portal-cliente" element={<ClientPortalPage />} />
-                    <Route path="/erp-admin" element={<ErpAdminPage />} />
+                    <Route path="/erp-admin" element={<Navigate to="/admin" replace />} />
                     <Route path="/admin" element={<ErpAdminPage />} />
                     <Route path="/admin/login" element={<ErpAdminPage />} />
-                    <Route path="/login-admin" element={<ErpAdminPage />} />
-                    <Route path="/login" element={<ErpAdminPage />} />
+                    <Route path="/login-admin" element={<Navigate to="/admin" replace />} />
+                    <Route path="/login" element={<Navigate to="/admin" replace />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Routes>
                 </Suspense>

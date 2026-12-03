@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { TurnstileWidget, TURNSTILE_SITE_KEY } from '../components/TurnstileWidget';
 import { Link } from 'react-router-dom';
 import { Phone, Mail, MapPin, Clock, CheckCircle2, Loader2, ExternalLink } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
@@ -16,6 +17,7 @@ export function ContactPage() {
   const [consent, setConsent] = useState(false);
   const [honeypot, setHoneypot] = useState('');
   const [sending, setSending] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
   const [protocol, setProtocol] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [formLoadedAt] = useState(() => Date.now());
@@ -28,12 +30,16 @@ export function ContactPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setErrorMsg('Confirme a verificação anti-spam antes de enviar.');
+      return;
+    }
     setSending(true);
     try {
       const res = await fetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, contact, subject, message, consent, honeypot, idempotencyKey, formLoadedAt }),
+        body: JSON.stringify({ name, contact, subject, message, consent, honeypot, idempotencyKey, formLoadedAt, turnstileToken }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -87,6 +93,7 @@ export function ContactPage() {
                 <div>
                   <h2 className="text-sm font-bold text-[#0B1F3A]">Morada oficial</h2>
                   <p className="text-sm text-slate-600 mt-0.5">{settings.address || AMA_TEC_INFO.address}</p>
+                  <p className="text-sm text-slate-600 mt-0.5">{AMA_TEC_INFO.secondaryAddress}</p>
                 </div>
               </div>
 
@@ -273,6 +280,7 @@ export function ContactPage() {
                     .
                   </span>
                 </label>
+                <TurnstileWidget onToken={setTurnstileToken} />
                 <button
                   type="submit"
                   disabled={sending}

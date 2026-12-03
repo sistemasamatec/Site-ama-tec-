@@ -1,61 +1,36 @@
-# Documentação Técnica — Plataforma Web & Integração ERP Ama Tec
+# Site Ama Tec — arquitectura e ligação ao ERP (Ama Tec 365)
 
-## 1. Visão Geral da Arquitectura
+## Princípio
+O **Ama Tec 365 é a fonte oficial** de pedidos, clientes e Ordens de Serviço. O site é só
+interface pública + gestão de conteúdo. Não existe base de dados paralela de pedidos.
 
-A plataforma digital da **AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU)** (NIF `5001399837`) integra o website institucional público com o núcleo operacional ERP baseado em **Firebase Firestore + Firebase Authentication** e gateway **Express (`server.ts`)**.
+## Fluxo de um pedido
+1. Visitante preenche `/agendamento` → `POST /api/erp/requests` (servidor).
+2. Servidor valida (honeypot, tempo, limite por IP, Turnstile se configurado, campos).
+3. Servidor grava em `bookings` do Firestore do ERP com **Admin SDK**, `status: "pendente"`.
+   - ID do documento determinístico (`sha1(idempotencyKey)`): reenvios nunca duplicam.
+   - Se o ERP não responder → HTTP 503 ao cliente (nunca "sucesso" falso) e **retry em segundo plano** a cada 60 s.
+   - Em produção, sem `ERP_FIREBASE_*` → 503 (falha fechada).
+4. O assistente IA (`elevateRequestToErp`) usa o mesmo caminho, com validação e idempotência.
+5. Acompanhamento: `/portal-cliente` do site redireciona para o Portal do Cliente do ERP.
 
-### Camadas do Sistema
-- **Frontend SPA (`React 19 + Vite + TypeScript + Tailwind CSS v4`)**:
-  - 12 rotas institucionais e operacionais (`/`, `/sobre-nos`, `/servicos`, `/equipamentos`, `/agendamento`, `/como-funciona`, `/portfolio`, `/resultados`, `/blog`, `/contactos`, `/politica-de-privacidade`, `/portal-cliente`).
-  - 33 páginas individuais de equipamentos (`/equipamentos/:slug`) distribuídas em 3 categorias (Domésticos, Comerciais & Industriais, Electrónica & Informática).
-  - 10 páginas individuais de serviços (`/servicos/:slug`) e artigos individuais de blog (`/blog/:slug`).
-  - Consola administrativa ERP & Controlo Total do Site (`/admin`, `/admin/login`, `/erp-admin`).
-  - Assistente Técnico IA flutuante integrado ao ERP.
-- **Gateway Server-Side (`server.ts`, porta `3000`)**:
-  - Proxy de IA Gemini (`POST /api/ai/assistant`) com `@google/genai` e *Function Calling*.
-  - Entrada segura e idempotente de pedidos de visitantes (`POST /api/erp/requests`), fila de sincronização (`GET /api/erp/intake`, `POST /api/erp/intake/:id/mark-synced`), contactos (`POST /api/contact`) e telemetria agregada sem cookies invasivos (`/api/metrics/track`, `/api/metrics/summary`).
-  - Geração dinâmica de `/sitemap.xml` e `/robots.txt` para `https://amatec.ao`.
-- **Base de Dados & Segurança (`Firebase Firestore + Firebase Auth`)**:
-  - Colecções principais: `/clients`, `/service_requests`, `/work_orders`, `/admins`, `/audit_logs`, `/portfolio_items`, `/blog_posts`, `/site_settings`.
-  - Regras de segurança validadas com `@firebase/eslint-plugin-security-rules` (`firestore.rules`).
+**Mapeamento de campos:** um único sítio — `mapIntakeToBooking()` em `server/erpBridge.ts`.
+Se o schema de `bookings` do ERP usar outros nomes, ajustar só essa função (o pedido completo
+vai também em `site`).
 
----
+## Firestore do site (separado, só conteúdo)
+`site_settings`, `portfolio_items`, `blog_posts`, `video_gallery`, `admins`, `audit_logs`.
+`firestore.rules` não contém `clients`, `service_requests` nem `work_orders` (verificado por `npm test`).
 
-## 2. Fluxo de Agendamento e Integração ao ERP
+## Deploy
+O site é um servidor Node (Express). **Não corre como site estático** (precisa de `/api/*`).
+- `Dockerfile` incluído (Render, Fly.io, Railway, Cloud Run, VPS).
+- Montar um volume em `/data` (`DATA_DIR`): métricas, mensagens de contacto e imagens enviadas vivem aí.
+- Variáveis: ver `.env.example`. Verificar `GET /api/health` (`erpConfigured`, `erpPending`, `captcha`, `persistentDataDir`).
 
-1. **Origem (`source`)**: Todo o pedido indica explicitamente `WEBSITE` (formulário `/agendamento`) ou `AI_AGENT` (elevado pelo Assistente Técnico IA).
-2. **Idempotência (`idempotencyKey`)**:
-   - Submissões repetidas com a mesma chave não criam clientes, pedidos nem Ordens de Serviço duplicadas.
-   - O estado inicial é sempre `"Pendente de confirmação"`.
-3. **Visitantes Autenticados vs. Não Autenticados**:
-   - **Autenticados (email verificado)**: gravam directamente em `/clients/{uid}`, `/service_requests/{id}` e `/audit_logs/{id}` respeitando o isolamento estrito `clientUid == request.auth.uid`.
-   - **Visitantes anónimos**: submetem via `POST /api/erp/requests` (validado, sanitizado, com honeypot e rate-limiting). Ficam na fila segura do servidor e são sincronizados para o Firestore pela equipa técnica em `/admin` com 1 clique.
-4. **Conversão para Ordem de Serviço**:
-   - Apenas utilizadores autenticados listados em `/admins` ou com o email administrativo autorizado podem converter um pedido em Ordem de Serviço (`OS-YYYY-XXXXXX`) e atribuir técnico, diagnóstico, notas ou orçamento.
+## SEO
+O servidor injeta `title`, `description`, `canonical`, `og:*` e JSON-LD (`Service`) no HTML inicial de cada
+rota (`server/seoMeta.ts`), para WhatsApp/Facebook/Google. Rotas desconhecidas devolvem HTTP 404.
 
----
-
-## 3. Assistente Técnico IA (`/api/ai/assistant`)
-
-- Executa exclusivamente no servidor (`GEMINI_API_KEY` nunca exposta no cliente).
-- **Ferramentas disponíveis**:
-  - `searchEquipmentCatalog`: consulta o catálogo oficial de 33 equipamentos e 10 serviços.
-  - `elevateRequestToErp`: regista o pedido completo no ERP com `source: "AI_AGENT"` apenas após recolha dos campos obrigatórios e consentimento explícito (`consentAccepted === true`).
-
----
-
-## 4. Portal do Cliente (`/portal-cliente`)
-
-- Acesso isolado por conta Firebase Auth (`clientUid == request.auth.uid`).
-- Permite acompanhar pedidos e datas agendadas, alterar data/notas ou cancelar pedido pendente, consultar Ordens de Serviço, aprovar ou recusar orçamentos pendentes e actualizar telefone/endereço de contacto.
-
----
-
-## 5. Verificação e Comandos
-
-- Desenvolvimento local: `npm run dev` (porta `3000`)
-- Verificação de tipos: `npm run lint` (`tsc --noEmit`)
-- Compilação de produção: `npm run build` (`vite build`)
-- Auditoria de regras Firestore: `npx eslint firestore.rules`
-- Validação de invariantes de segurança: `npx tsx firestore.rules.test.ts`
-- Verificação automatizada de catálogo, rotas e endpoints: `npx tsx scripts/verify-app.ts`
+## Comandos
+`npm run dev` · `npm run build` · `npm start` · `npm test` · `npm run typecheck`
