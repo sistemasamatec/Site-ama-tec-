@@ -44,6 +44,10 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsRecord = {
   instagramUrl: '',
   tiktokUrl: '',
   linkedinUrl: '',
+  googleMapsUrl: '',
+  googleMapsLabel: 'Ama Tec — Sede & Oficina (Golf 2, Luanda)',
+  googleMapsLat: AMA_TEC_INFO.coordinates.lat,
+  googleMapsLng: AMA_TEC_INFO.coordinates.lng,
 };
 
 export const ANGOLA_PROVINCES = [

@@ -134,15 +134,32 @@ async function runVerification() {
   }
   console.log(`✓ Integridade de links validada: ${checkedStaticLinks} referências internas verificadas em src/`);
 
-  // 5. YouTube parser validation
-  const { extractYouTubeVideoId, getYouTubeEmbedUrl } = await import('../src/lib/mediaHelpers.ts');
+  // 5. YouTube & Google Maps parser validation
+  const {
+    extractYouTubeVideoId,
+    getYouTubeEmbedUrl,
+    parseGoogleMapsUrl,
+    safeGoogleMapsHref,
+    buildGoogleMapsDirectionsUrl,
+  } = await import('../src/lib/mediaHelpers.ts');
   assert.equal(extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
   assert.equal(extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
   assert.equal(extractYouTubeVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
   assert.equal(extractYouTubeVideoId('javascript:alert(1)'), null);
   assert.equal(extractYouTubeVideoId('https://evil.example.com/watch?v=dQw4w9WgXcQ'), null);
   assert.ok(getYouTubeEmbedUrl('dQw4w9WgXcQ').startsWith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'));
-  console.log('✓ Validador de links YouTube verificado (watch, youtu.be, shorts, bloqueio XSS)');
+
+  const gmPlace = parseGoogleMapsUrl('https://www.google.com/maps/place/Ama+Tec+Luanda/@-8.8758,13.2682,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d-8.8759!4d13.2683');
+  assert.equal(gmPlace.valid, true);
+  assert.deepEqual(gmPlace.coordinates, { lat: -8.8759, lng: 13.2683 });
+  assert.equal(gmPlace.placeLabel, 'Ama Tec Luanda');
+  assert.equal(safeGoogleMapsHref('https://maps.app.goo.gl/abc123XYZ') !== null, true);
+  assert.equal(safeGoogleMapsHref('https://evil.example.com/maps/@-8.87,13.26'), null);
+  assert.equal(safeGoogleMapsHref('javascript:alert(1)'), null);
+  assert.ok(
+    buildGoogleMapsDirectionsUrl({ coordinates: { lat: -8.8758, lng: 13.2682 } }).includes('destination=-8.8758,13.2682')
+  );
+  console.log('✓ Validadores de links YouTube e Google Maps verificados');
 
   // 6. Optional live server check if dev server is running on port 3000
   const baseUrl = 'http://127.0.0.1:3000';
@@ -158,7 +175,7 @@ async function runVerification() {
 
       const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
       const sitemapXml = await sitemapRes.text();
-      for (const route of ['/portfolio', '/galeria', '/contactos', '/blog', '/agendamento']) {
+      for (const route of ['/portfolio', '/cookies', '/contactos', '/blog', '/agendamento']) {
         assert.ok(sitemapXml.includes(route), `Rota ausente no sitemap: ${route}`);
       }
       for (const eq of EQUIPMENT_CATALOG) {

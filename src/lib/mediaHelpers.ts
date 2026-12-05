@@ -71,6 +71,158 @@ export function getYouTubeThumbnailUrl(videoId: string): string {
   return cleanId ? `https://i.ytimg.com/vi/${cleanId}/hqdefault.jpg` : '';
 }
 
+export interface ParsedGoogleMapsLink {
+  valid: boolean;
+  canonicalUrl: string | null;
+  isShortLink: boolean;
+  coordinates: { lat: number; lng: number } | null;
+  placeLabel: string | null;
+  searchQuery: string | null;
+}
+
+function isValidLatLngPair(lat: number, lng: number): boolean {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+  if (lat === 0 && lng === 0) return false;
+  return true;
+}
+
+function isAllowedGoogleMapsHost(hostname: string, pathname: string, searchParams: URLSearchParams): { allowed: boolean; isShort: boolean } {
+  const host = hostname.toLowerCase().replace(/^www\./, '');
+  if (host === 'maps.app.goo.gl') {
+    return { allowed: pathname.length > 1, isShort: true };
+  }
+  if (host === 'goo.gl') {
+    return { allowed: pathname.startsWith('/maps/'), isShort: true };
+  }
+  if (/^maps\.google\.[a-z.]{2,10}$/.test(host)) {
+    return { allowed: true, isShort: false };
+  }
+  if (/^google\.[a-z.]{2,10}$/.test(host)) {
+    const isMapsPath = pathname === '/maps' || pathname.startsWith('/maps/');
+    const hasMapQuery = searchParams.has('q') || searchParams.has('query') || searchParams.has('ll');
+    return { allowed: isMapsPath || hasMapQuery, isShort: false };
+  }
+  return { allowed: false, isShort: false };
+}
+
+export function safeGoogleMapsHref(url?: string): string | null {
+  const safe = safeExternalHref(url);
+  if (!safe) return null;
+  try {
+    const parsed = new URL(safe);
+    if (parsed.protocol !== 'https:') return null;
+    const { allowed } = isAllowedGoogleMapsHost(parsed.hostname, parsed.pathname, parsed.searchParams);
+    return allowed ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseGoogleMapsUrl(rawUrl?: string): ParsedGoogleMapsLink {
+  const canonicalUrl = safeGoogleMapsHref(rawUrl);
+  if (!canonicalUrl) {
+    return {
+      valid: false,
+      canonicalUrl: null,
+      isShortLink: false,
+      coordinates: null,
+      placeLabel: null,
+      searchQuery: null,
+    };
+  }
+
+  try {
+    const parsed = new URL(canonicalUrl);
+    const { isShort } = isAllowedGoogleMapsHost(parsed.hostname, parsed.pathname, parsed.searchParams);
+    let coordinates: { lat: number; lng: number } | null = null;
+    let placeLabel: string | null = null;
+    let searchQuery: string | null = null;
+
+    // 1. Exact pin marker coords in data parameter (!3dLAT!4dLNG)
+    const dataPinMatch = canonicalUrl.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+    if (dataPinMatch) {
+      const lat = Number(dataPinMatch[1]);
+      const lng = Number(dataPinMatch[2]);
+      if (isValidLatLngPair(lat, lng)) {
+        coordinates = { lat, lng };
+      }
+    }
+
+    // 2. Viewport/center coords in path (@LAT,LNG)
+    if (!coordinates) {
+      const atMatch = parsed.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+      if (atMatch) {
+        const lat = Number(atMatch[1]);
+        const lng = Number(atMatch[2]);
+        if (isValidLatLngPair(lat, lng)) {
+          coordinates = { lat, lng };
+        }
+      }
+    }
+
+    // 3. Query params (?q=lat,lng | ?query=lat,lng | ?ll=lat,lng | ?center=lat,lng | ?destination=lat,lng)
+    for (const key of ['q', 'query', 'll', 'center', 'destination']) {
+      const val = parsed.searchParams.get(key)?.trim();
+      if (!val) continue;
+      const coordMatch = val.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+      if (coordMatch) {
+        if (!coordinates) {
+          const lat = Number(coordMatch[1]);
+          const lng = Number(coordMatch[2]);
+          if (isValidLatLngPair(lat, lng)) {
+            coordinates = { lat, lng };
+          }
+        }
+      } else if (!searchQuery) {
+        searchQuery = val.slice(0, 200);
+      }
+    }
+
+    // 4. Place name in /maps/place/<Name>/
+    const placeMatch = parsed.pathname.match(/\/maps\/place\/([^/]+)/);
+    if (placeMatch?.[1]) {
+      try {
+        const decoded = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim();
+        if (decoded && !/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/.test(decoded)) {
+          placeLabel = decoded.slice(0, 160);
+        }
+      } catch {
+        // Ignore malformed percent encoding
+      }
+    }
+
+    return {
+      valid: true,
+      canonicalUrl,
+      isShortLink: isShort,
+      coordinates,
+      placeLabel,
+      searchQuery: searchQuery || placeLabel,
+    };
+  } catch {
+    return {
+      valid: false,
+      canonicalUrl: null,
+      isShortLink: false,
+      coordinates: null,
+      placeLabel: null,
+      searchQuery: null,
+    };
+  }
+}
+
+export function buildGoogleMapsDirectionsUrl(opts: {
+  coordinates?: { lat: number; lng: number } | null;
+  address?: string;
+}): string {
+  if (opts.coordinates && isValidLatLngPair(opts.coordinates.lat, opts.coordinates.lng)) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${opts.coordinates.lat},${opts.coordinates.lng}`;
+  }
+  const query = encodeURIComponent((opts.address || 'Golf 2 Rua dos Principes Luanda Angola').trim());
+  return `https://www.google.com/maps/dir/?api=1&destination=${query}`;
+}
+
 export function parseEquipmentImagesMap(rawJson?: string): Record<string, string> {
   if (!rawJson) return {};
   try {

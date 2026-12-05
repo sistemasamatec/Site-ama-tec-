@@ -6,14 +6,25 @@ import {
   ShieldCheck,
   AlertCircle,
   Loader2,
+  ExternalLink,
+  MessageCircle,
 } from 'lucide-react';
-import { TurnstileWidget, TURNSTILE_SITE_KEY } from '../components/TurnstileWidget';
 import { SEOHead } from '../components/SEOHead';
+import { TurnstileWidget } from '../components/TurnstileWidget';
 import { EQUIPMENT_CATALOG, findEquipmentBySlug } from '../data/catalog';
 import { findServiceBySlug } from '../data/services';
 import { ANGOLA_PROVINCES, LUANDA_MUNICIPALITIES } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
+import { safeExternalHref } from '../lib/mediaHelpers';
 import type { ClientType, PreferredPeriod, ServiceMode } from '../types/erp';
+
+const DEFAULT_ERP_PORTAL_URL = 'https://sistema-ama-tec.vercel.app/portal-cliente';
+
+function generateIdempotencyKey(): string {
+  return typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID().replace(/-/g, '')
+    : `idem_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
 
 export function SchedulingPage() {
   const [searchParams] = useSearchParams();
@@ -23,14 +34,13 @@ export function SchedulingPage() {
   const preselectedEquip = findEquipmentBySlug(equipParam);
   const preselectedService = findServiceBySlug(serviceParam);
 
-  const { user, settings } = useAppContext();
+  const { settings } = useAppContext();
+  const portalUrl =
+    safeExternalHref((import.meta.env.VITE_ERP_PORTAL_URL || '').trim()) ||
+    DEFAULT_ERP_PORTAL_URL;
 
   const [formLoadedAt] = useState(() => Date.now());
-  const [idempotencyKey] = useState(() =>
-    typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID().replace(/-/g, '')
-      : `idem_${Date.now()}_${Math.random().toString(36).slice(2)}`
-  );
+  const [idempotencyKey, setIdempotencyKey] = useState(generateIdempotencyKey);
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -68,22 +78,16 @@ export function SchedulingPage() {
   const [notes, setNotes] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [honeypot, setHoneypot] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
-  const [turnstileToken, setTurnstileToken] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isServerUnavailable, setIsServerUnavailable] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<{
     requestCode: string;
     status: string;
     equipmentName: string;
   } | null>(null);
-
-  useEffect(() => {
-    if (user) {
-      if (!fullName && user.displayName) setFullName(user.displayName);
-      if (!email && user.email) setEmail(user.email);
-    }
-  }, [user, fullName, email]);
 
   useEffect(() => {
     if (preselectedEquip) {
@@ -96,6 +100,10 @@ export function SchedulingPage() {
     () => EQUIPMENT_CATALOG.find((e) => e.slug === equipmentSlug),
     [equipmentSlug]
   );
+
+  const whatsappDirectHref = `https://wa.me/${settings.whatsappNumber.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+    'Olá Ama Tec, gostaria de agendar assistência técnica para o meu equipamento.'
+  )}`;
 
   const handleEquipmentSelect = (slugVal: string) => {
     setEquipmentSlug(slugVal);
@@ -163,6 +171,7 @@ export function SchedulingPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setIsServerUnavailable(false);
 
     const resolvedEquipmentName =
       selectedEquipmentObj?.name || customEquipmentName.trim();
@@ -185,11 +194,6 @@ export function SchedulingPage() {
     }
     if (!consentAccepted) {
       setErrorMsg('É necessário aceitar a Política de Privacidade para registar o pedido.');
-      return;
-    }
-
-    if (TURNSTILE_SITE_KEY && !turnstileToken) {
-      setErrorMsg('Confirme a verificação anti-spam antes de enviar.');
       return;
     }
 
@@ -233,6 +237,9 @@ export function SchedulingPage() {
 
       const apiData = await apiRes.json();
       if (!apiRes.ok) {
+        if (apiRes.status === 503) {
+          setIsServerUnavailable(true);
+        }
         throw new Error(apiData.error || 'Falha na validação do pedido.');
       }
 
@@ -250,6 +257,14 @@ export function SchedulingPage() {
     }
   };
 
+  const resetForNewBooking = () => {
+    setSubmittedResult(null);
+    setIdempotencyKey(generateIdempotencyKey());
+    setTurnstileToken('');
+    setErrorMsg(null);
+    setIsServerUnavailable(false);
+  };
+
   if (submittedResult) {
     const whatsappConfirmHref = `https://wa.me/${settings.whatsappNumber.replace(
       /[^0-9]/g,
@@ -262,7 +277,7 @@ export function SchedulingPage() {
       <>
         <SEOHead
           title="Pedido Registado no ERP | Ama Tec"
-          description="O seu pedido de assistência técnica foi registado no ERP da Ama Tec."
+          description="O seu pedido de assistência técnica foi registado no Ama Tec 365 (ERP)."
           path="/agendamento"
         />
         <div className="max-w-[760px] mx-auto px-4 py-16">
@@ -271,7 +286,7 @@ export function SchedulingPage() {
               <CheckCircle2 className="w-8 h-8 text-[#16A34A] shrink-0" />
               <div>
                 <p className="text-xs font-semibold text-[#16A34A]">
-                  Registo integrado ao ERP Ama Tec
+                  Registo integrado ao Ama Tec 365 (ERP)
                 </p>
                 <h1 className="text-2xl font-bold text-[#0B1F3A] mt-1">
                   Pedido de assistência recebido com sucesso
@@ -301,27 +316,31 @@ export function SchedulingPage() {
             </div>
 
             <p className="text-sm text-slate-600 leading-relaxed">
-              A equipa da Ama Tec irá analisar os dados enviados, confirmar a data pretendida ou propor outro horário e, quando aprovado, converter o pedido em Ordem de Serviço para atribuição do técnico.
+              A equipa da Ama Tec irá analisar os dados recebidos no sistema Ama Tec 365, confirmar a data pretendida ou propor outro horário e, após avaliação, emitir o orçamento e Ordem de Serviço.
             </p>
 
             <div className="flex flex-wrap gap-3 pt-2">
-              <Link
-                to="/portal-cliente"
-                className="px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68]"
+              <a
+                href={portalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68]"
               >
-                Acompanhar a minha assistência
-              </Link>
+                <span>Acompanhar no Portal Ama Tec 365</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
               <a
                 href={whatsappConfirmHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-5 py-2.5 rounded-lg bg-[#16A34A] text-white text-sm font-semibold hover:bg-[#15803D]"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#16A34A] text-white text-sm font-semibold hover:bg-[#15803D]"
               >
-                Enviar código por WhatsApp
+                <MessageCircle className="w-4 h-4" />
+                <span>Enviar código por WhatsApp</span>
               </a>
               <button
                 type="button"
-                onClick={() => setSubmittedResult(null)}
+                onClick={resetForNewBooking}
                 className="px-4 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 Novo agendamento
@@ -337,25 +356,45 @@ export function SchedulingPage() {
     <>
       <SEOHead
         title="Agendamento Online Integrado ao ERP | Ama Tec Luanda"
-        description="Solicite reparação, manutenção ou instalação com agendamento online integrado directamente ao ERP da Ama Tec em Luanda."
+        description="Solicite reparação, manutenção ou instalação com agendamento online integrado directamente ao Ama Tec 365 (ERP) em Luanda."
         path="/agendamento"
       />
 
       <section className="bg-[#0B1F3A] text-white py-12">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6">
           <p className="text-xs font-semibold text-[#F2B84B] mb-2">
-            Integração Directa · Origem: WEBSITE
+            Integração Directa ao Ama Tec 365 · Origem: WEBSITE
           </p>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
             Agendamento de assistência técnica
           </h1>
           <p className="text-slate-300 mt-3 max-w-2xl leading-relaxed">
-            Preencha os dados do cliente e do equipamento. O pedido recebe um identificador único no ERP e fica com estado inicial &ldquo;Pendente de confirmação&rdquo;.
+            Preencha os dados do cliente e do equipamento. O pedido é encaminhado directamente para o nosso ERP oficial Ama Tec 365 com código único de acompanhamento.
           </p>
         </div>
       </section>
 
       <section className="max-w-[1000px] mx-auto px-4 sm:px-6 py-10">
+        <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-bold text-[#0B1F3A]">
+              Já registou um pedido anteriormente?
+            </p>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Acompanhe o estado, Ordens de Serviço e orçamentos directamente no Portal do Cliente Ama Tec 365.
+            </p>
+          </div>
+          <a
+            href={portalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#123E68] text-white text-xs font-semibold hover:bg-[#0B1F3A] whitespace-nowrap shrink-0"
+          >
+            <span>Abrir Portal Ama Tec 365</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+
         <form
           onSubmit={handleSubmit}
           className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-10 space-y-8"
@@ -374,10 +413,23 @@ export function SchedulingPage() {
           {errorMsg && (
             <div
               role="alert"
-              className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm flex items-start gap-2.5"
+              className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm space-y-3"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+              {isServerUnavailable && (
+                <a
+                  href={whatsappDirectHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D]"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Agendar imediatamente pelo WhatsApp</span>
+                </a>
+              )}
             </div>
           )}
 
@@ -761,7 +813,7 @@ export function SchedulingPage() {
                   maxLength={100}
                   value={neighborhood}
                   onChange={(e) => setNeighborhood(e.target.value)}
-                  placeholder="Ex: Golf 2, Kilamba Kiaxi"
+                  placeholder="Ex: Golf 2, Maianga, Kilamba"
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-[#0B1F3A]"
                 />
               </div>
@@ -847,11 +899,12 @@ export function SchedulingPage() {
               </span>
             </label>
 
+            <TurnstileWidget onToken={setTurnstileToken} />
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <TurnstileWidget onToken={setTurnstileToken} />
               <p className="text-xs text-slate-500 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#123E68]" />
-                Envio protegido e idempotente para o ERP Ama Tec
+                Envio protegido e idempotente para o Ama Tec 365 (ERP)
               </p>
               <button
                 type="submit"

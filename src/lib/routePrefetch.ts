@@ -17,6 +17,7 @@ const routeLoaders: Array<{ match: (path: string) => boolean; load: RouteLoader 
   { match: (p) => p === '/blog' || p.startsWith('/blog/'), load: () => import('../pages/BlogPage') },
   { match: (p) => p === '/contactos', load: () => import('../pages/ContactPage') },
   { match: (p) => p === '/politica-de-privacidade', load: () => import('../pages/PrivacyPolicyPage') },
+  { match: (p) => p === '/cookies', load: () => import('../pages/CookiesPage') },
   { match: (p) => p === '/portal-cliente', load: () => import('../pages/ClientPortalPage') },
   {
     match: (p) =>

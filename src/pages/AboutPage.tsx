@@ -11,7 +11,7 @@ export function AboutPage() {
     <>
       <SEOHead
         title="Sobre a Ama Tec — Assistência Técnica em Luanda"
-        description="Conheça a AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), sediada em Luanda, Angola. NIF 5001399837."
+        description="Conheça a AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), assistência técnica de equipamentos electrónicos em Luanda, Angola. NIF 5001399837."
         path="/sobre-nos"
       />
 
@@ -41,8 +41,8 @@ export function AboutPage() {
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4">
               <div className="bg-white border border-slate-200 rounded-xl p-4">
-                <p className="text-xs text-slate-500">Localização</p>
-                <p className="text-xl font-bold text-[#0B1F3A] mt-1">Luanda</p>
+                <p className="text-xs text-slate-500">Actuação</p>
+                <p className="text-base font-bold text-[#0B1F3A] mt-1">Particular & Empresarial</p>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <p className="text-xs text-slate-500">NIF</p>

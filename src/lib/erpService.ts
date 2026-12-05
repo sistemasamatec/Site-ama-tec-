@@ -200,6 +200,20 @@ export async function saveSiteSettingsAdmin(settings: SiteSettingsRecord): Promi
       instagramUrl: cleanStr(settings.instagramUrl, 300),
       tiktokUrl: cleanStr(settings.tiktokUrl, 300),
       linkedinUrl: cleanStr(settings.linkedinUrl, 300),
+      googleMapsUrl: cleanStr(settings.googleMapsUrl, 600),
+      googleMapsLabel: cleanStr(settings.googleMapsLabel, 160),
+      ...(typeof settings.googleMapsLat === 'number' &&
+      Number.isFinite(settings.googleMapsLat) &&
+      settings.googleMapsLat >= -90 &&
+      settings.googleMapsLat <= 90
+        ? { googleMapsLat: settings.googleMapsLat }
+        : {}),
+      ...(typeof settings.googleMapsLng === 'number' &&
+      Number.isFinite(settings.googleMapsLng) &&
+      settings.googleMapsLng >= -180 &&
+      settings.googleMapsLng <= 180
+        ? { googleMapsLng: settings.googleMapsLng }
+        : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {

@@ -78,9 +78,9 @@ export function CommandMenu() {
       {
         id: 'act-track',
         group: 'Acções Rápidas',
-        label: 'Consultar Estado de Pedido (AT-...)',
-        subtitle: 'Acompanhar pedido no Portal do Cliente',
-        keywords: 'rastrear codigo at pedido acompanhar estado portal',
+        label: 'Acompanhar Assistência (Portal Ama Tec 365)',
+        subtitle: 'Aceder ao Portal do Cliente no ERP oficial',
+        keywords: 'rastrear codigo pedido acompanhar estado portal erp 365',
         to: '/portal-cliente',
         icon: 'action',
       },
@@ -119,14 +119,16 @@ export function CommandMenu() {
 
     const pages: CommandItem[] = [
       { id: 'pg-home', group: 'Páginas', label: 'Página Inicial', subtitle: 'Visão geral Ama Tec Luanda', keywords: 'inicio home principal', to: '/', icon: 'page' },
-      { id: 'pg-about', group: 'Páginas', label: 'Sobre Nós', subtitle: 'Quem somos e valores técnicos', keywords: 'sobre empresa historia nif', to: '/sobre-nos', icon: 'page' },
+      { id: 'pg-about', group: 'Páginas', label: 'Sobre Nós', subtitle: 'Identidade institucional e valores técnicos', keywords: 'sobre empresa historia nif', to: '/sobre-nos', icon: 'page' },
       { id: 'pg-how', group: 'Páginas', label: 'Como Funciona', subtitle: 'Fluxo de diagnóstico, orçamento e reparação', keywords: 'processo fluxo garantia etapas', to: '/como-funciona', icon: 'page' },
       { id: 'pg-portfolio', group: 'Páginas', label: 'Portfólio & Galeria', subtitle: 'Intervenções documentadas em fotos e vídeos', keywords: 'portfolio galeria fotos trabalhos casos antes depois', to: '/portfolio', icon: 'page' },
       { id: 'pg-videos', group: 'Páginas', label: 'Galeria de Vídeos (YouTube & Redes Sociais)', subtitle: 'Vídeos técnicos e canais oficiais Ama Tec', keywords: 'videos youtube facebook instagram tiktok linkedin galeria', to: '/portfolio?aba=videos', icon: 'page' },
       { id: 'pg-results', group: 'Páginas', label: 'Resultados e Qualidade', subtitle: 'Padrões operacionais e compromissos', keywords: 'resultados qualidade metricas', to: '/resultados', icon: 'page' },
       { id: 'pg-blog', group: 'Páginas', label: 'Blog Técnico', subtitle: 'Guias práticos e prevenção de avarias', keywords: 'blog artigos dicas manutencao', to: '/blog', icon: 'page' },
       { id: 'pg-contact', group: 'Páginas', label: 'Contactos e Localização', subtitle: 'Golf 2, Rua dos Príncipes, Luanda', keywords: 'contactos morada mapa telefone email', to: '/contactos', icon: 'page' },
-      { id: 'pg-privacy', group: 'Páginas', label: 'Política de Privacidade', subtitle: 'Protecção de dados e consentimento', keywords: 'privacidade dados lei termos', to: '/politica-de-privacidade', icon: 'page' },
+      { id: 'pg-maps', group: 'Páginas', label: 'Google Maps & Localização', subtitle: 'Mapa interactivo real e rotas até à oficina Ama Tec', keywords: 'google maps mapa localizacao gps direcoes rota golf 2', to: '/contactos?aba=mapa', icon: 'page' },
+      { id: 'pg-privacy', group: 'Páginas', label: 'Política de Privacidade', subtitle: 'Protecção de dados e lei angolana', keywords: 'privacidade dados lei termos', to: '/politica-de-privacidade', icon: 'page' },
+      { id: 'pg-cookies', group: 'Páginas', label: 'Política de Cookies', subtitle: 'Armazenamento local técnico e privacidade', keywords: 'cookies armazenamento local turnstile', to: '/cookies', icon: 'page' },
     ];
 
     const services: CommandItem[] = SERVICES_CATALOG.map((svc) => ({

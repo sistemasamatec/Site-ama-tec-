@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ShieldCheck,
   LogIn,
@@ -17,12 +17,16 @@ import {
   Pencil,
   ImagePlus,
   RotateCcw,
+  Download,
   Video,
   Youtube,
   Share2,
+  MapPin,
+  Navigation,
 } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { ImagePickerField, type GalleryImageOption } from '../components/ImagePickerField';
+import { LocationMap } from '../components/LocationMap';
 import {
   AdminDashboardSkeleton,
   ClientRowsSkeleton,
@@ -37,7 +41,9 @@ import {
   getYouTubeWatchUrl,
   isSafeImageUrl,
   parseEquipmentImagesMap,
+  parseGoogleMapsUrl,
   safeExternalHref,
+  safeGoogleMapsHref,
   uploadAdminImageFile,
 } from '../lib/mediaHelpers';
 import {
@@ -63,8 +69,10 @@ import {
   updateVideoGalleryItemAdmin,
 } from '../lib/erpService';
 import {
+  AMA_TEC_INFO,
   BLOG_CATEGORIES,
   DEFAULT_BLOG_POSTS,
+  DEFAULT_PORTFOLIO_ITEMS,
   DEFAULT_SITE_SETTINGS,
   VIDEO_CATEGORIES,
   VIDEO_SOCIAL_PLATFORMS,
@@ -82,10 +90,13 @@ import type {
   VideoSocialPlatform,
 } from '../types/erp';
 
+const DEFAULT_ERP_PORTAL_URL = 'https://sistema-ama-tec.vercel.app';
+
 type AdminTab =
   | 'messages'
   | 'content'
   | 'youtube_videos'
+  | 'google_maps'
   | 'site_control'
   | 'brand_logo'
   | 'metrics_team';
@@ -93,7 +104,23 @@ type AdminTab =
 export function ErpAdminPage() {
   const { user, authReady, isAdmin, settings } = useAppContext();
   const { showToast } = useToast();
-  const [tab, setTab] = useState<AdminTab>('content');
+  const [searchParams] = useSearchParams();
+  const initialAdminTab = useMemo<AdminTab>(() => {
+    const q = searchParams.get('aba') || searchParams.get('tab');
+    const valid: AdminTab[] = [
+      'messages',
+      'content',
+      'youtube_videos',
+      'google_maps',
+      'site_control',
+      'brand_logo',
+      'metrics_team',
+    ];
+    return q && valid.includes(q as AdminTab) ? (q as AdminTab) : 'messages';
+  }, [searchParams]);
+  const [tab, setTab] = useState<AdminTab>(initialAdminTab);
+  const erpPortalUrl =
+    safeExternalHref((import.meta.env.VITE_ERP_PORTAL_URL || '').trim()) || DEFAULT_ERP_PORTAL_URL;
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authFailures, setAuthFailures] = useState(0);
@@ -114,10 +141,6 @@ export function ErpAdminPage() {
   const [contactMessages, setContactMessages] = useState<ContactMessageRecord[]>([]);
   const [metrics, setMetrics] = useState<ServerMetricsSnapshot | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-
-  // Filters
-
-  // Editable technician map per request
 
   // New Portfolio form
   const [pfEquip, setPfEquip] = useState('');
@@ -161,6 +184,10 @@ export function ErpAdminPage() {
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminName, setNewAdminName] = useState('');
   const [newAdminRole, setNewAdminRole] = useState<'admin' | 'technician' | 'staff'>('technician');
+
+  // Google Maps link state
+  const [mapsResolveLoading, setMapsResolveLoading] = useState(false);
+  const [mapsResolveError, setMapsResolveError] = useState<string | null>(null);
 
   // Settings form
   const [cfg, setCfg] = useState<SiteSettingsRecord>(settings);
@@ -296,6 +323,29 @@ export function ErpAdminPage() {
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const handleExportBackup = () => {
+    const backupPayload = {
+      exportedAt: new Date().toISOString(),
+      settings: cfg,
+      portfolioItems,
+      blogPosts,
+      videoItems,
+      contactMessages,
+      auditLogs,
+    };
+    const blob = new Blob([JSON.stringify(backupPayload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `amatec-cms-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setFeedback('Backup completo do CMS do site transferido para o seu computador.');
+    showToast({ title: 'Backup do site transferido' });
   };
 
   const handleDeleteContactMessage = (id: string) => {
@@ -456,6 +506,25 @@ export function ErpAdminPage() {
     setFeedback('Item do portfólio e imagem actualizados.');
   };
 
+  const handleImportDefaultPortfolio = async () => {
+    for (const item of DEFAULT_PORTFOLIO_ITEMS) {
+      await savePortfolioItemAdmin({
+        id: item.id,
+        equipmentName: item.equipmentName,
+        brand: item.brand,
+        problemIdentified: item.problemIdentified,
+        interventionExecuted: item.interventionExecuted,
+        resultSummary: item.resultSummary,
+        serviceDate: item.serviceDate,
+        beforeNote: item.beforeNote,
+        afterNote: item.afterNote,
+        imageUrl: item.imageUrl,
+        published: true,
+      });
+    }
+    setFeedback('Exemplos base importados para o Portfólio editável no Firestore.');
+  };
+
   const handlePublishBlog = async (e: React.FormEvent) => {
     e.preventDefault();
     const safeSlug =
@@ -563,6 +632,143 @@ export function ErpAdminPage() {
     e.preventDefault();
     await saveSiteSettingsAdmin(cfg);
     setFeedback('Canal oficial do YouTube e redes sociais guardados e sincronizados em todo o site.');
+  };
+
+  const handleResolveGoogleMapsLink = async () => {
+    if (!user) return;
+    setMapsResolveError(null);
+    const raw = (cfg.googleMapsUrl || '').trim();
+    if (!raw) {
+      setMapsResolveError('Cole um link do Google Maps primeiro.');
+      return;
+    }
+    const localSafe = safeGoogleMapsHref(raw);
+    if (!localSafe) {
+      setMapsResolveError(
+        'Link inválido. Utilize um URL HTTPS do Google Maps (google.com/maps, maps.google.com ou maps.app.goo.gl).'
+      );
+      return;
+    }
+
+    const localParsed = parseGoogleMapsUrl(localSafe);
+    if (!localParsed.isShortLink && localParsed.coordinates) {
+      setCfg((prev) => ({
+        ...prev,
+        googleMapsUrl: localParsed.canonicalUrl || localSafe,
+        googleMapsLat: localParsed.coordinates!.lat,
+        googleMapsLng: localParsed.coordinates!.lng,
+        googleMapsLabel: prev.googleMapsLabel || localParsed.placeLabel || prev.googleMapsLabel,
+      }));
+      setFeedback('Coordenadas extraídas directamente do link Google Maps.');
+      return;
+    }
+
+    setMapsResolveLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/maps/resolve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ url: localSafe }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        resolvedUrl?: string;
+        parsed?: ReturnType<typeof parseGoogleMapsUrl>;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Não foi possível resolver este link.');
+      }
+      const nextUrl = data.resolvedUrl || localSafe;
+      const parsed = data.parsed || parseGoogleMapsUrl(nextUrl);
+      setCfg((prev) => ({
+        ...prev,
+        googleMapsUrl: nextUrl,
+        ...(parsed.coordinates
+          ? { googleMapsLat: parsed.coordinates.lat, googleMapsLng: parsed.coordinates.lng }
+          : {}),
+        googleMapsLabel: prev.googleMapsLabel || parsed.placeLabel || prev.googleMapsLabel,
+      }));
+      setFeedback(
+        parsed.coordinates
+          ? `Link validado e coordenadas aplicadas (${parsed.coordinates.lat.toFixed(5)}, ${parsed.coordinates.lng.toFixed(5)}).`
+          : 'Link validado. Pode ajustar manualmente a latitude/longitude abaixo se necessário.'
+      );
+    } catch (err) {
+      setMapsResolveError(err instanceof Error ? err.message : 'Erro ao resolver link do Google Maps.');
+    } finally {
+      setMapsResolveLoading(false);
+    }
+  };
+
+  const handleSaveGoogleMaps = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMapsResolveError(null);
+    const trimmedUrl = (cfg.googleMapsUrl || '').trim();
+    if (trimmedUrl && !safeGoogleMapsHref(trimmedUrl)) {
+      setMapsResolveError(
+        'O link do Google Maps deve ser um endereço HTTPS oficial (google.com/maps, maps.google.com ou maps.app.goo.gl).'
+      );
+      return;
+    }
+
+    let nextCfg = { ...cfg };
+    if (trimmedUrl) {
+      const localParsed = parseGoogleMapsUrl(trimmedUrl);
+      if (localParsed.isShortLink && user) {
+        try {
+          setMapsResolveLoading(true);
+          const token = await user.getIdToken();
+          const res = await fetch('/api/maps/resolve', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ url: localParsed.canonicalUrl || trimmedUrl }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            resolvedUrl?: string;
+            parsed?: ReturnType<typeof parseGoogleMapsUrl>;
+          };
+          if (res.ok && data.ok) {
+            const resolvedUrl = data.resolvedUrl || trimmedUrl;
+            const parsed = data.parsed || parseGoogleMapsUrl(resolvedUrl);
+            nextCfg = {
+              ...nextCfg,
+              googleMapsUrl: resolvedUrl,
+              ...(parsed.coordinates
+                ? { googleMapsLat: parsed.coordinates.lat, googleMapsLng: parsed.coordinates.lng }
+                : {}),
+              googleMapsLabel: nextCfg.googleMapsLabel || parsed.placeLabel || nextCfg.googleMapsLabel,
+            };
+            setCfg(nextCfg);
+          }
+        } catch {
+          // Mantém o URL válido mesmo se a rede falhar na expansão
+        } finally {
+          setMapsResolveLoading(false);
+        }
+      } else if (localParsed.coordinates) {
+        nextCfg = {
+          ...nextCfg,
+          googleMapsUrl: localParsed.canonicalUrl || trimmedUrl,
+          googleMapsLat: localParsed.coordinates.lat,
+          googleMapsLng: localParsed.coordinates.lng,
+          googleMapsLabel: nextCfg.googleMapsLabel || localParsed.placeLabel || nextCfg.googleMapsLabel,
+        };
+        setCfg(nextCfg);
+      }
+    }
+
+    await saveSiteSettingsAdmin(nextCfg);
+    setFeedback('Link do Google Maps e localização guardados e aplicados em todo o site.');
+    showToast({ title: 'Localização Google Maps actualizada' });
   };
 
   const handleSaveVideoItem = async (e: React.FormEvent) => {
@@ -677,8 +883,8 @@ export function ErpAdminPage() {
     return (
       <>
         <SEOHead
-          title="Login Admin — Controlo do Site & ERP | Ama Tec"
-          description="Página de login administrativo da Ama Tec para gestão completa do site, pedidos, Ordens de Serviço e conteúdos."
+          title="Login Admin — Gestão do Site & Conteúdos | Ama Tec"
+          description="Página de login administrativo da Ama Tec para gestão do site, mensagens de contacto, portfólio, vídeos, blog e configurações."
           path="/admin"
         />
         <div className="max-w-[540px] mx-auto px-4 py-16 sm:py-20">
@@ -689,7 +895,7 @@ export function ErpAdminPage() {
               </div>
               <h1 className="text-2xl font-bold text-[#0B1F3A]">Login Administrativo — Ama Tec</h1>
               <p className="text-sm text-slate-600 leading-relaxed">
-                Aceda ao painel central para gerir todo o site: pedidos de assistência, Ordens de Serviço, clientes, mensagens, blog, portfólio, textos da página inicial e horários.
+                Aceda ao painel CMS para gerir mensagens de contacto, blog, portfólio, vídeos YouTube, textos da página inicial e acessos ao ERP Ama Tec 365.
               </p>
             </div>
 
@@ -782,12 +988,18 @@ export function ErpAdminPage() {
     );
   }
 
+  const bookingSubmitsCount = metrics?.bookingSubmits ?? 0;
+  const aiSessionsCount = metrics?.aiSessions ?? 0;
+  const bookingConversionRate =
+    metrics && metrics.totalPageViews > 0
+      ? ((bookingSubmitsCount / metrics.totalPageViews) * 100).toFixed(1)
+      : '0.0';
 
   return (
     <>
       <SEOHead
-        title="Painel Administrativo Total — Site & ERP | Ama Tec"
-        description="Consola de conteúdo do site Ama Tec. Pedidos, OS e clientes são geridos no Ama Tec 365."
+        title="Painel Administrativo — Gestão do Site & CMS | Ama Tec"
+        description="Consola administrativa central para gerir o site Ama Tec, mensagens de contacto, conteúdos e configurações."
         path="/admin"
       />
 
@@ -797,9 +1009,26 @@ export function ErpAdminPage() {
             <p className="text-xs font-semibold text-[#F2B84B]">
               Administração Central · {user.email}
             </p>
-            <h1 className="text-2xl font-bold mt-1">Gestão de Conteúdo do Site Ama Tec</h1>
+            <h1 className="text-2xl font-bold mt-1">Controlo do Site & Conteúdos Ama Tec</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            <a
+              href={erpPortalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#F2B84B] text-[#0B1F3A] text-xs font-bold hover:bg-[#eab03e]"
+            >
+              <span>Abrir Ama Tec 365 (ERP)</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#123E68] text-white text-xs font-semibold hover:bg-[#194f82]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Exportar Backup</span>
+            </button>
             <Link
               to="/"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#123E68] text-white text-xs font-semibold hover:bg-[#194f82]"
@@ -838,9 +1067,10 @@ export function ErpAdminPage() {
 
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 p-1.5 rounded-xl w-fit">
           {[
-                                    { id: 'messages' as const, label: `Mensagens (${contactMessages.length})` },
+            { id: 'messages' as const, label: `Mensagens & ERP (${contactMessages.length})` },
             { id: 'content' as const, label: 'Blog & Portfólio' },
             { id: 'youtube_videos' as const, label: `YouTube & Vídeos (${videoItems.length})` },
+            { id: 'google_maps' as const, label: 'Google Maps & Localização' },
             { id: 'site_control' as const, label: 'Imagens, Textos & Contactos' },
             { id: 'brand_logo' as const, label: 'Logotipo da Empresa' },
             { id: 'metrics_team' as const, label: 'Métricas, Auditoria & Equipa' },
@@ -859,7 +1089,46 @@ export function ErpAdminPage() {
         </div>
 
         {tab === 'messages' && (
-          <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[#123E68]" />
+                <h2 className="text-lg font-bold text-[#0B1F3A]">
+                  Operações Centralizadas no Ama Tec 365 (ERP)
+                </h2>
+              </div>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Os pedidos de agendamento, fichas de clientes e Ordens de Serviço (OS) são enviados directamente para a colecção operacional{' '}
+                <span className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">bookings</span>{' '}
+                no sistema Ama Tec 365 ERP, mantendo uma única fonte de verdade sem duplicações.
+              </p>
+              <div className="rounded-xl bg-[#F5F8FB] border border-slate-200 p-4 text-xs text-slate-600 space-y-1.5">
+                <p className="font-semibold text-[#0B1F3A]">O que gerir no Ama Tec 365:</p>
+                <ul className="list-disc pl-4 space-y-1">
+                  <li>Confirmação e reagendamento de pedidos do site</li>
+                  <li>Atribuição de técnicos e emissão de Ordens de Serviço</li>
+                  <li>Orçamentos, facturação e portal de acompanhamento do cliente</li>
+                </ul>
+              </div>
+              <div className="pt-2 flex flex-wrap gap-3">
+                <a
+                  href={erpPortalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68] transition-colors"
+                >
+                  <span>Abrir Painel Ama Tec 365</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-[#F2B84B]" />
+                </a>
+                <Link
+                  to="/agendamento"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Testar formulário de agendamento
+                </Link>
+              </div>
+            </div>
+
             <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
               <h2 className="text-lg font-bold text-[#0B1F3A] flex items-center gap-2">
                 <Mail className="w-4 h-4 text-[#123E68]" />
@@ -912,6 +1181,15 @@ export function ErpAdminPage() {
                   <h2 className="text-lg font-bold text-[#0B1F3A]">
                     Publicar trabalho no Portfólio
                   </h2>
+                  {portfolioItems.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleImportDefaultPortfolio()}
+                      className="text-xs font-semibold text-[#123E68] underline"
+                    >
+                      Importar exemplos base
+                    </button>
+                  )}
                 </div>
                 <p className="text-xs text-slate-500">
                   Sem dados pessoais, telefones ou números de série privados.
@@ -1579,6 +1857,16 @@ export function ErpAdminPage() {
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Link Oficial Google Maps (URL)</label>
+                  <input
+                    type="url"
+                    value={cfg.googleMapsUrl || ''}
+                    onChange={(e) => setCfg({ ...cfg, googleMapsUrl: e.target.value })}
+                    placeholder="https://maps.app.goo.gl/... ou https://www.google.com/maps/..."
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                  />
+                </div>
               </div>
             </div>
 
@@ -2082,6 +2370,200 @@ export function ErpAdminPage() {
           </div>
         )}
 
+        {tab === 'google_maps' && user && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <form
+              onSubmit={handleSaveGoogleMaps}
+              className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+            >
+              <div>
+                <h2 className="text-lg font-bold text-[#0B1F3A] flex items-center gap-2">
+                  <MapPin className="w-5 h-5 text-[#123E68]" />
+                  Aba Link do Google Maps (Real)
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Cole o link real partilhado pelo Google Maps (ex.: google.com/maps/place/... ou maps.app.goo.gl/...). O mapa interactivo e a aba Google Maps em Contactos actualizam em tempo real.
+                </p>
+              </div>
+
+              {mapsResolveError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                  {mapsResolveError}
+                </p>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Link Real do Google Maps (URL)
+                </label>
+                <input
+                  type="url"
+                  value={cfg.googleMapsUrl || ''}
+                  onChange={(e) => {
+                    const nextUrl = e.target.value;
+                    const parsed = parseGoogleMapsUrl(nextUrl);
+                    setMapsResolveError(null);
+                    setCfg((prev) => ({
+                      ...prev,
+                      googleMapsUrl: nextUrl,
+                      ...(parsed.coordinates
+                        ? { googleMapsLat: parsed.coordinates.lat, googleMapsLng: parsed.coordinates.lng }
+                        : {}),
+                    }));
+                  }}
+                  placeholder="https://www.google.com/maps/place/... ou https://maps.app.goo.gl/..."
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={mapsResolveLoading}
+                    onClick={() => void handleResolveGoogleMapsLink()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-[#F5F8FB] text-[#0B1F3A] text-xs font-semibold hover:bg-slate-100 disabled:opacity-60"
+                  >
+                    {mapsResolveLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Navigation className="w-3.5 h-3.5 text-[#123E68]" />
+                    )}
+                    <span>Extrair / Validar Link</span>
+                  </button>
+                  {safeGoogleMapsHref(cfg.googleMapsUrl) && (
+                    <a
+                      href={safeGoogleMapsHref(cfg.googleMapsUrl)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#123E68] hover:underline"
+                    >
+                      <span>Testar no Google Maps</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Título do Marcador (Pin no Mapa)
+                </label>
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={cfg.googleMapsLabel || ''}
+                  onChange={(e) => setCfg({ ...cfg, googleMapsLabel: e.target.value })}
+                  placeholder="Ama Tec — Sede & Oficina (Golf 2, Luanda)"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Morada Oficial Exibida
+                </label>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={cfg.address || ''}
+                  onChange={(e) => setCfg({ ...cfg, address: e.target.value })}
+                  placeholder={AMA_TEC_INFO.address}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Latitude GPS
+                  </label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    min={-90}
+                    max={90}
+                    value={cfg.googleMapsLat ?? AMA_TEC_INFO.coordinates.lat}
+                    onChange={(e) =>
+                      setCfg({
+                        ...cfg,
+                        googleMapsLat: e.target.value === '' ? undefined : Number(e.target.value),
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Longitude GPS
+                  </label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    min={-180}
+                    max={180}
+                    value={cfg.googleMapsLng ?? AMA_TEC_INFO.coordinates.lng}
+                    onChange={(e) =>
+                      setCfg({
+                        ...cfg,
+                        googleMapsLng: e.target.value === '' ? undefined : Number(e.target.value),
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="submit"
+                  className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"
+                >
+                  Guardar Link do Google Maps
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCfg((prev) => ({
+                      ...prev,
+                      googleMapsUrl: '',
+                      googleMapsLabel: DEFAULT_SITE_SETTINGS.googleMapsLabel,
+                      googleMapsLat: AMA_TEC_INFO.coordinates.lat,
+                      googleMapsLng: AMA_TEC_INFO.coordinates.lng,
+                      address: AMA_TEC_INFO.address,
+                    }))
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Repor Sede Golf 2
+                </button>
+              </div>
+
+              <div className="pt-2">
+                <Link
+                  to="/contactos?aba=mapa"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#123E68] hover:underline"
+                >
+                  <span>Abrir aba Google Maps no site público</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </form>
+
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#0B1F3A]">
+                  Pré-visualização em Tempo Real (Google Maps)
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  O marcador ajusta-se automaticamente ao link ou coordenadas inseridos ao lado antes mesmo de guardar.
+                </p>
+              </div>
+              <LocationMap previewSettings={cfg} heightClassName="h-[420px]" />
+            </div>
+          </div>
+        )}
+
         {tab === 'brand_logo' && user && (
           <div className="space-y-6 max-w-4xl">
             <form
@@ -2196,9 +2678,9 @@ export function ErpAdminPage() {
                 { label: 'Visitas ao site', val: metrics?.totalPageViews ?? 0 },
                 { label: 'Visitantes únicos', val: metrics?.uniqueVisitors ?? 0 },
                 { label: 'Cliques WhatsApp', val: metrics?.whatsappClicks ?? 0 },
-                { label: 'Pedidos enviados ao ERP', val: metrics?.bookingSubmits ?? 0 },
-                { label: 'Conversas com a IA', val: metrics?.aiSessions ?? 0 },
-                { label: 'Pedidos / visitas', val: `${metrics && metrics.totalPageViews > 0 ? (((metrics.bookingSubmits ?? 0) / metrics.totalPageViews) * 100).toFixed(1) : '0.0'}%` },
+                { label: 'Agendamentos enviados', val: bookingSubmitsCount },
+                { label: 'Sessões Assistente IA', val: aiSessionsCount },
+                { label: 'Taxa de envio', val: `${bookingConversionRate}%` },
               ].map((m) => (
                 <div key={m.label} className="bg-white border border-slate-200 rounded-xl p-4">
                   <p className="text-xs text-slate-500">{m.label}</p>
@@ -2233,7 +2715,7 @@ export function ErpAdminPage() {
               </div>
 
               <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-                <h2 className="text-base font-bold text-[#0B1F3A]">Registo de Auditoria do Site</h2>
+                <h2 className="text-base font-bold text-[#0B1F3A]">Registo de Auditoria ERP</h2>
                 <div className="divide-y divide-slate-100 text-xs max-h-64 overflow-y-auto">
                   {auditLogs.slice(0, 15).map((log) => (
                     <div key={log.id} className="py-2 space-y-0.5">

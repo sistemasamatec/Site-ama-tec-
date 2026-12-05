@@ -1,60 +1,89 @@
 import { useEffect, useRef } from 'react';
 
+interface TurnstileApi {
+  render: (
+    container: HTMLElement,
+    options: {
+      sitekey: string;
+      callback?: (token: string) => void;
+      'expired-callback'?: () => void;
+      'error-callback'?: () => void;
+      theme?: 'light' | 'dark' | 'auto';
+    }
+  ) => string;
+  remove: (widgetId: string) => void;
+}
+
 declare global {
   interface Window {
-    turnstile?: {
-      render: (el: HTMLElement, opts: Record<string, unknown>) => string;
-      remove: (id: string) => void;
-      reset: (id?: string) => void;
-    };
+    turnstile?: TurnstileApi;
   }
 }
 
-export const TURNSTILE_SITE_KEY =
-  (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || '';
+const SCRIPT_ID = 'cf-turnstile-script';
+const SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY || '').trim();
 
-const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-
-/** Captcha Cloudflare Turnstile. Não renderiza nada se VITE_TURNSTILE_SITE_KEY não estiver definida. */
 export function TurnstileWidget({ onToken }: { onToken: (token: string) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const widgetId = useRef<string | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const onTokenRef = useRef(onToken);
+  onTokenRef.current = onToken;
 
   useEffect(() => {
-    if (!TURNSTILE_SITE_KEY || !ref.current) return;
+    if (!SITE_KEY) return;
+    let widgetId: string | null = null;
     let cancelled = false;
 
-    const mount = () => {
-      if (cancelled || !ref.current || !window.turnstile || widgetId.current) return;
-      widgetId.current = window.turnstile.render(ref.current, {
-        sitekey: TURNSTILE_SITE_KEY,
-        callback: (t: string) => onToken(t),
-        'expired-callback': () => onToken(''),
-        'error-callback': () => onToken(''),
-        language: 'pt',
+    const mountWidget = () => {
+      if (cancelled || !containerRef.current || !window.turnstile) return;
+      containerRef.current.innerHTML = '';
+      widgetId = window.turnstile.render(containerRef.current, {
+        sitekey: SITE_KEY,
+        theme: 'light',
+        callback: (token) => onTokenRef.current(token),
+        'expired-callback': () => onTokenRef.current(''),
+        'error-callback': () => onTokenRef.current(''),
       });
     };
 
     if (window.turnstile) {
-      mount();
+      mountWidget();
     } else {
-      let script = document.querySelector<HTMLScriptElement>(`script[src="${SCRIPT_SRC}"]`);
+      let script = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null;
       if (!script) {
         script = document.createElement('script');
-        script.src = SCRIPT_SRC;
+        script.id = SCRIPT_ID;
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
         script.async = true;
+        script.defer = true;
         document.head.appendChild(script);
       }
-      script.addEventListener('load', mount);
+      script.addEventListener('load', mountWidget);
+      return () => {
+        cancelled = true;
+        script?.removeEventListener('load', mountWidget);
+        if (widgetId && window.turnstile) {
+          try {
+            window.turnstile.remove(widgetId);
+          } catch {
+            // Ignore cleanup failure
+          }
+        }
+      };
     }
 
     return () => {
       cancelled = true;
-      if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current);
-      widgetId.current = null;
+      if (widgetId && window.turnstile) {
+        try {
+          window.turnstile.remove(widgetId);
+        } catch {
+          // Ignore cleanup failure
+        }
+      }
     };
-  }, [onToken]);
+  }, []);
 
-  if (!TURNSTILE_SITE_KEY) return null;
-  return <div ref={ref} className="min-h-[65px]" />;
+  if (!SITE_KEY) return null;
+
+  return <div ref={containerRef} className="my-2" />;
 }

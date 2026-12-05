@@ -12,94 +12,9 @@ export type ErpStatus =
   | 'Concluído'
   | 'Cancelado';
 
-export type WorkOrderStatus =
-  | 'Pendente de confirmação'
-  | 'Confirmado'
-  | 'Técnico atribuído'
-  | 'Em atendimento'
-  | 'Concluído'
-  | 'Cancelado';
-
-export type QuoteStatus = 'Pendente' | 'Disponibilizado' | 'Aprovado' | 'Recusado';
-
-export interface ClientProfile {
-  id?: string;
-  uid: string;
-  fullName: string;
-  phone: string;
-  whatsapp?: string;
-  email: string;
-  clientType: ClientType;
-  companyName?: string;
-  province?: string;
-  municipality?: string;
-  neighborhood?: string;
-  address?: string;
-  consentAccepted: boolean;
-  createdAt?: unknown;
-  updatedAt?: unknown;
-}
-
-export interface ServiceRequestRecord {
-  id?: string;
-  requestCode: string;
-  idempotencyKey: string;
-  source: RequestSource;
-  clientUid: string;
-  fullName: string;
-  phone: string;
-  whatsapp?: string;
-  email: string;
-  clientType: ClientType;
-  companyName?: string;
-  equipmentSlug: string;
-  equipmentName: string;
-  equipmentCategory?: string;
-  brand?: string;
-  model?: string;
-  serialNumber?: string;
-  problemDescription: string;
-  attachmentNames?: string[];
-  attachmentUrls?: string[];
-  serviceMode: ServiceMode;
-  province?: string;
-  municipality?: string;
-  neighborhood?: string;
-  address?: string;
-  preferredDate: string;
-  preferredPeriod: PreferredPeriod;
-  notes?: string;
-  status: ErpStatus;
-  proposedDate?: string;
-  assignedTechnician?: string;
-  linkedWorkOrderCode?: string;
-  consentAccepted: boolean;
-  createdAt?: unknown;
-  updatedAt?: unknown;
-}
-
-export interface WorkOrderRecord {
-  id?: string;
-  osNumber: string;
-  requestId: string;
-  clientUid: string;
-  clientName: string;
-  equipmentName: string;
-  brand?: string;
-  model?: string;
-  diagnosis?: string;
-  quoteAmountAoa?: number;
-  quoteStatus: QuoteStatus;
-  status: WorkOrderStatus;
-  assignedTechnician?: string;
-  documentNotes?: string;
-  createdAt?: unknown;
-  updatedAt?: unknown;
-}
-
 export interface AuditLogRecord {
   id?: string;
-  entityType: 'service_request' | 'work_order' | 'client' | 'portfolio' | 'blog' | 'settings';
+  entityType: 'portfolio' | 'blog' | 'settings' | 'video';
   entityId: string;
   action: string;
   actorUid: string;
@@ -210,6 +125,10 @@ export interface SiteSettingsRecord {
   instagramUrl?: string;
   tiktokUrl?: string;
   linkedinUrl?: string;
+  googleMapsUrl?: string;
+  googleMapsLabel?: string;
+  googleMapsLat?: number;
+  googleMapsLng?: number;
   updatedAt?: unknown;
 }
 

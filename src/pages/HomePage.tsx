@@ -162,7 +162,7 @@ export function HomePage() {
       />
 
       {/* Secção 1 — Hero principal */}
-      <section className="relative isolate overflow-hidden bg-[#0B1F3A] text-white">
+      <section className="relative overflow-hidden bg-[#0B1F3A] text-white">
         <img
           src={
             isSafeImageUrl(settings.heroImageUrl)
@@ -172,10 +172,13 @@ export function HomePage() {
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 -z-20 w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-45"
         />
-        <div className="absolute inset-0 -z-10 bg-[#0B1F3A]/85" aria-hidden="true" />
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-28 pb-14 lg:pt-32 lg:pb-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-br from-[#0B1F3A]/92 via-[#0B1F3A]/82 to-[#123E68]/78"
+        />
+        <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 pt-24 sm:pt-28 lg:pt-32 pb-14 lg:pb-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center">
             <p className="text-xs font-medium tracking-wide text-[#F2B84B] mb-3">
               {settings.heroBadge || DEFAULT_SITE_SETTINGS.heroBadge}
@@ -240,7 +243,7 @@ export function HomePage() {
           <div className="lg:col-span-7 space-y-4">
             <p className="text-xs font-semibold text-[#123E68]">Sobre a empresa</p>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#0B1F3A] tracking-tight">
-              Assistência técnica ao serviço de particulares e empresas em Angola
+              Experiência técnica especializada ao serviço de particulares e empresas em Angola
             </h2>
             <p className="text-slate-600 leading-relaxed">
               A <strong>{AMA_TEC_INFO.legalName}</strong> actua na assistência técnica de equipamentos electrónicos — abrangendo reparação, manutenção preventiva, manutenção correctiva e instalação.
@@ -509,8 +512,6 @@ export function HomePage() {
 
         {!portfolioLoaded ? (
           <PortfolioCardsSkeleton count={3} />
-        ) : portfolioShowcase.length === 0 ? (
-          <p className="text-sm text-slate-500 py-8 text-center">Os primeiros trabalhos documentados serão publicados em breve.</p>
         ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {portfolioShowcase.map((item) => (
@@ -604,6 +605,12 @@ export function HomePage() {
                 className="px-4 py-2.5 rounded-lg border border-slate-300 text-[#0B1F3A] text-xs font-semibold hover:bg-slate-50"
               >
                 Página de contactos
+              </Link>
+              <Link
+                to="/contactos?aba=mapa"
+                className="px-4 py-2.5 rounded-lg border border-slate-300 text-[#123E68] text-xs font-semibold hover:bg-slate-50"
+              >
+                Aba Google Maps
               </Link>
             </div>
           </div>

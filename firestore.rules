@@ -41,6 +41,10 @@ service cloud.firestore {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
 
+    function isValidOptionalCoordinate(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
     // Entity Validators
     function isValidAdminUser(data) {
       return data.keys().hasAll(['uid', 'email', 'name', 'role', 'createdAt']) &&
@@ -126,7 +130,8 @@ service cloud.firestore {
           'heroBadge', 'heroTitle', 'heroSubtitle', 'ctaTitle', 'ctaSubtitle',
           'heroImageUrl', 'aboutImageUrl', 'catDomesticImageUrl', 'catIndustrialImageUrl',
           'catElectronicsImageUrl', 'equipmentImagesJson', 'logoUrl', 'logoFooterUrl',
-          'youtubeUrl', 'facebookUrl', 'instagramUrl', 'tiktokUrl', 'linkedinUrl', 'updatedAt'
+          'youtubeUrl', 'facebookUrl', 'instagramUrl', 'tiktokUrl', 'linkedinUrl',
+          'googleMapsUrl', 'googleMapsLabel', 'googleMapsLat', 'googleMapsLng', 'updatedAt'
         ]) &&
         data.businessHoursWeekdays is string && data.businessHoursWeekdays.size() <= 100 &&
         data.businessHoursSaturday is string && data.businessHoursSaturday.size() <= 100 &&
@@ -154,6 +159,10 @@ service cloud.firestore {
         isValidOptionalString(data, 'instagramUrl', 300) &&
         isValidOptionalString(data, 'tiktokUrl', 300) &&
         isValidOptionalString(data, 'linkedinUrl', 300) &&
+        isValidOptionalString(data, 'googleMapsUrl', 600) &&
+        isValidOptionalString(data, 'googleMapsLabel', 160) &&
+        isValidOptionalCoordinate(data, 'googleMapsLat', -90, 90) &&
+        isValidOptionalCoordinate(data, 'googleMapsLng', -180, 180) &&
         data.updatedAt is timestamp;
     }
 

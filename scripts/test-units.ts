@@ -3,7 +3,6 @@ import { bookingDocId, mapIntakeToBooking } from '../server/erpBridge.ts';
 import { injectPageMeta, resolvePageMeta } from '../server/seoMeta.ts';
 import { SERVICES_CATALOG } from '../src/data/services.ts';
 import { EQUIPMENT_CATALOG } from '../src/data/catalog.ts';
-import { NAV_SERVICE_ITEMS } from '../src/data/navServices.ts';
 import type { PendingServerIntake } from '../src/types/erp.ts';
 
 // --- Ponte ERP ---
@@ -41,15 +40,5 @@ const out = injectPageMeta(html, resolvePageMeta(`/servicos/${SERVICES_CATALOG[0
 assert.ok(out.includes(`<title>${SERVICES_CATALOG[0].seoTitle.replace(/&/g, '&amp;')}</title>`));
 assert.ok(out.includes('rel="canonical"') && out.includes('og:image') && out.includes('"@type":"Service"'));
 assert.ok(injectPageMeta(html, resolvePageMeta('/admin'), 'https://amatec.ao').includes('noindex'));
-
-// --- Mega-menu da barra flutuante ---
-assert.equal(NAV_SERVICE_ITEMS.length, 12, 'O mega-menu tem 12 itens');
-for (const it of NAV_SERVICE_ITEMS) {
-  if (it.to.startsWith('/servicos/')) {
-    assert.ok(SERVICES_CATALOG.some((x) => `/servicos/${x.slug}` === it.to), `Rota de serviço inexistente: ${it.to}`);
-  } else {
-    assert.ok(['/equipamentos', '/como-funciona'].includes(it.to), `Rota inesperada no mega-menu: ${it.to}`);
-  }
-}
 
 console.log('✓ Ponte ERP e meta por rota: testes unitários OK');

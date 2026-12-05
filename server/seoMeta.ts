@@ -91,11 +91,15 @@ export function injectPageMeta(html: string, meta: PageMeta, baseUrl: string): s
     `<meta property="og:site_name" content="Ama Tec" />`,
     `<meta property="og:locale" content="pt_AO" />`,
     `<meta name="twitter:title" content="${esc(meta.title)}" />`,
+    `<meta name="twitter:description" content="${esc(meta.description)}" />`,
     `<meta name="twitter:image" content="${esc(image)}" />`,
-    noindex ? '<meta name="robots" content="noindex, nofollow" />' : '',
-    meta.jsonLd ? `<script type="application/ld+json">${JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c')}</script>` : '',
-  ]
-    .filter(Boolean)
-    .join('\n    ');
-  return out.replace('</head>', `    ${extra}\n  </head>`);
+    ...(noindex ? [`<meta name="robots" content="noindex, nofollow" />`] : []),
+    ...(meta.jsonLd
+      ? [
+          `<script type="application/ld+json">${JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c')}</script>`,
+        ]
+      : []),
+  ].join('\n    ');
+  out = out.replace('</head>', `    ${extra}\n  </head>`);
+  return out;
 }

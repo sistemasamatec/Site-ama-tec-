@@ -15,14 +15,15 @@ import { SERVICES_CATALOG } from '../data/services';
 import { useAppContext } from '../context/AppContext';
 import { isSafeImageUrl, safeExternalHref } from '../lib/mediaHelpers';
 import { SmartLink } from './SmartLink';
-import { openCommandMenu } from './CommandMenu';
 import { GlassNavbar } from './GlassNavbar';
+import { openCommandMenu } from './CommandMenu';
 import { AiAssistantWidget } from './AiAssistantWidget';
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { settings, mapsQuotaExceeded, isAdmin, trackEvent } = useAppContext();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
+
   const isMac =
     typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || '');
 
@@ -54,6 +55,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { label: 'Resultados', to: '/resultados' },
     { label: 'Blog Técnico', to: '/blog' },
     { label: 'Contactos', to: '/contactos' },
+    { label: 'Google Maps', to: '/contactos?aba=mapa' },
     { label: 'Privacidade', to: '/politica-de-privacidade' },
     { label: 'Cookies', to: '/cookies' },
     { label: 'Portal Cliente', to: '/portal-cliente' },
@@ -88,7 +90,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Barra flutuante "glass" */}
+      {/* Floating Glassy Navbar */}
       <GlassNavbar
         mobileMenuOpen={mobileMenuOpen}
         onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
@@ -210,17 +212,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      {/* Na página inicial o hero fica por trás da barra flutuante (altura da barra + margem superior) */}
-      <main
-        className="flex-1"
-        style={
-          location.pathname === '/'
-            ? { marginTop: 'calc(-1 * (max(0.75rem, env(safe-area-inset-top, 0px)) + 3.5rem))' }
-            : undefined
-        }
-      >
-        {children}
-      </main>
+      <main className="flex-1">{children}</main>
 
       {/* Institutional Footer */}
       <footer className="bg-[#0B1F3A] text-slate-200 border-t border-[#123E68] mt-16 pb-safe">
@@ -249,7 +241,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {AMA_TEC_INFO.legalName}
             </p>
             <p className="text-xs text-slate-400 mt-2 tabular-nums">
-              NIF: {AMA_TEC_INFO.nif}
+              NIF: {AMA_TEC_INFO.nif} · Luanda, Angola
             </p>
             <p className="text-xs text-slate-300 mt-4 leading-relaxed">
               Assistência técnica de equipamento electrónico — reparação, manutenção e instalação para particulares e empresas em Angola.
@@ -306,11 +298,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <ul className="space-y-3 text-sm text-slate-300">
               <li className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-[#F2B84B] shrink-0 mt-0.5" />
-                <span>
-                  {settings.address || AMA_TEC_INFO.address}
-                  <br />
-                  {AMA_TEC_INFO.secondaryAddress}
-                </span>
+                <span>{settings.address || AMA_TEC_INFO.address}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-[#F2B84B] shrink-0" />

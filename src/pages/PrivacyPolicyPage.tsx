@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { SEOHead } from '../components/SEOHead';
 import { AMA_TEC_INFO } from '../data/defaultContent';
 
@@ -6,7 +7,7 @@ export function PrivacyPolicyPage() {
     <>
       <SEOHead
         title="Política de Privacidade e Protecção de Dados | Ama Tec"
-        description="Política de privacidade, tratamento de dados pessoais, anexos e segurança do website e ERP da Ama Tec."
+        description="Política de privacidade, tratamento de dados pessoais, anexos e integração segura com o Ama Tec 365 (ERP)."
         path="/politica-de-privacidade"
       />
 
@@ -24,7 +25,7 @@ export function PrivacyPolicyPage() {
           <div>
             <h2 className="text-lg font-bold text-[#0B1F3A] mb-2">1. Responsável pelo tratamento</h2>
             <p>
-              A {AMA_TEC_INFO.legalName}, com sede em {AMA_TEC_INFO.address}, é responsável pelo tratamento dos dados pessoais recolhidos através do website oficial ({AMA_TEC_INFO.website}) e do ERP integrado, em conformidade com a legislação angolana aplicável (incluindo a Lei n.º 22/11 sobre a Protecção de Dados Pessoais).
+              A {AMA_TEC_INFO.legalName}, com sede em {AMA_TEC_INFO.address}, é responsável pelo tratamento dos dados pessoais recolhidos através do website oficial ({AMA_TEC_INFO.website}) e do sistema oficial Ama Tec 365 (ERP), em conformidade com a legislação angolana aplicável (incluindo a Lei n.º 22/11 sobre a Protecção de Dados Pessoais).
             </p>
           </div>
 
@@ -36,23 +37,27 @@ export function PrivacyPolicyPage() {
           </div>
 
           <div>
-            <h2 className="text-lg font-bold text-[#0B1F3A] mb-2">3. Isolamento e segurança dos dados</h2>
+            <h2 className="text-lg font-bold text-[#0B1F3A] mb-2">3. Fonte única e segurança dos dados</h2>
             <p>
-              Cada cliente autenticado no Portal do Cliente acede exclusivamente aos seus próprios pedidos, orçamentos e Ordens de Serviço. Fotografias e anexos técnicos não são publicados no portfólio nem partilhados com terceiros.
+              Os pedidos registados no website são transmitidos de forma segura e autenticada no servidor directamente para o sistema oficial Ama Tec 365 (ERP), evitando bases de dados paralelas ou duplicação de registos. Fotografias e anexos técnicos não são publicados no portfólio nem partilhados com terceiros.
             </p>
           </div>
 
           <div>
-            <h2 className="text-lg font-bold text-[#0B1F3A] mb-2">4. Uso do Google Maps</h2>
+            <h2 className="text-lg font-bold text-[#0B1F3A] mb-2">4. Uso do Google Maps, Cloudflare Turnstile e Cookies</h2>
             <p>
-              A página de contactos e o rodapé integram funcionalidades de mapa do Google Maps Platform sujeitas aos Termos de Serviço e Política de Privacidade da Google.
+              A página de contactos integra funcionalidades de mapa do Google Maps Platform sujeitas aos Termos de Serviço da Google, e os formulários podem utilizar verificação anti-spam Cloudflare Turnstile. Para detalhes sobre armazenamento local técnico, consulte a{' '}
+              <Link to="/cookies" className="text-[#123E68] underline font-semibold">
+                Política de Cookies
+              </Link>
+              .
             </p>
           </div>
 
           <div>
             <h2 className="text-lg font-bold text-[#0B1F3A] mb-2">5. Direitos do titular</h2>
             <p>
-              O cliente pode actualizar os seus contactos no Portal do Cliente ou solicitar acesso, rectificação e eliminação de dados através do email{' '}
+              O cliente pode acompanhar os seus pedidos no Portal do Cliente do Ama Tec 365 ou solicitar acesso, rectificação e eliminação de dados através do email{' '}
               <a href={`mailto:${AMA_TEC_INFO.email}`} className="text-[#123E68] underline">
                 {AMA_TEC_INFO.email}
               </a>

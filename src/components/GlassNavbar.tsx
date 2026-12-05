@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -21,92 +21,107 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
-  UserRound,
+  User,
   Wrench,
   X,
   Zap,
-  type LucideIcon,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { AMA_TEC_INFO } from '../data/defaultContent';
-import { NAV_SERVICE_ITEMS, type NavServiceIcon } from '../data/navServices';
 import { useAppContext } from '../context/AppContext';
-import { isSafeImageUrl } from '../lib/mediaHelpers';
 import { useSafeTriangle } from '../hooks/useSafeTriangle';
+import { isSafeImageUrl } from '../lib/mediaHelpers';
 import { SmartLink } from './SmartLink';
 import { openCommandMenu } from './CommandMenu';
 
-const SERVICE_ICONS: Record<NavServiceIcon, LucideIcon> = {
-  Wrench,
-  CalendarCheck,
-  Settings,
-  PackageCheck,
-  CircuitBoard,
-  Cpu,
-  SlidersHorizontal,
-  Factory,
-  Zap,
-  Monitor,
-  LayoutGrid,
-  ListChecks,
-};
+type CenterNavId = 'home' | 'about' | 'services' | 'portfolio' | 'contact';
 
-/** Anel de foco dourado com folga navy: mantém contraste mínimo de 3:1 sobre vidro claro. */
-const FOCUS =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B84B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1F3A]';
+interface MegaServiceItem {
+  title: string;
+  subtitle: string;
+  icon: LucideIcon;
+  to: string;
+}
 
-type NavKey = 'inicio' | 'sobre' | 'servicos' | 'portfolio' | 'contactos';
-
-const CENTER_ITEMS: { key: NavKey; label: string; to?: string; icon: LucideIcon }[] = [
-  { key: 'inicio', label: 'Início', to: '/', icon: House },
-  { key: 'sobre', label: 'Sobre Nós', to: '/sobre-nos', icon: Info },
-  { key: 'servicos', label: 'Serviços', icon: Wrench },
-  { key: 'portfolio', label: 'Portfólio', to: '/portfolio', icon: Images },
-  { key: 'contactos', label: 'Contactos', to: '/contactos', icon: Phone },
+const MEGA_SERVICES: MegaServiceItem[] = [
+  {
+    title: 'Reparação de electrodomésticos',
+    subtitle: 'Lavar, secar, cozinhar e TV',
+    icon: Wrench,
+    to: '/servicos/reparacao-electrodomesticos',
+  },
+  {
+    title: 'Manutenção preventiva',
+    subtitle: 'Inspecções periódicas',
+    icon: CalendarCheck,
+    to: '/servicos/manutencao-preventiva',
+  },
+  {
+    title: 'Manutenção correctiva',
+    subtitle: 'Avarias e urgências',
+    icon: Settings,
+    to: '/servicos/manutencao-correctiva',
+  },
+  {
+    title: 'Instalação de equipamentos',
+    subtitle: 'Montagem e testes',
+    icon: PackageCheck,
+    to: '/servicos/instalacao-equipamentos',
+  },
+  {
+    title: 'Assistência electrónica',
+    subtitle: 'Diagnóstico de circuitos',
+    icon: CircuitBoard,
+    to: '/servicos/assistencia-eletronica',
+  },
+  {
+    title: 'Reparação de placas',
+    subtitle: 'Recuperação em laboratório',
+    icon: Cpu,
+    to: '/servicos/reparacao-placas-eletronicas',
+  },
+  {
+    title: 'Sistemas de comando',
+    subtitle: 'Accionamentos e sensores',
+    icon: SlidersHorizontal,
+    to: '/servicos/sistemas-comando',
+  },
+  {
+    title: 'Assistência industrial',
+    subtitle: 'Equipamentos trifásicos',
+    icon: Factory,
+    to: '/servicos/assistencia-industrial',
+  },
+  {
+    title: 'Instalações eléctricas',
+    subtitle: 'Quadros e protecções',
+    icon: Zap,
+    to: '/servicos/instalacoes-eletricas',
+  },
+  {
+    title: 'Informática e comercial',
+    subtitle: 'Computadores, POS, balanças',
+    icon: Monitor,
+    to: '/servicos/informatica-comercial',
+  },
+  {
+    title: 'Equipamentos',
+    subtitle: 'Ver o catálogo completo',
+    icon: LayoutGrid,
+    to: '/equipamentos',
+  },
+  {
+    title: 'Como funciona',
+    subtitle: 'Do pedido à entrega',
+    icon: ListChecks,
+    to: '/como-funciona',
+  },
 ];
 
-function activeKeyFor(pathname: string): NavKey | null {
-  if (pathname === '/') return 'inicio';
-  if (pathname.startsWith('/sobre-nos')) return 'sobre';
-  if (pathname.startsWith('/servicos')) return 'servicos';
-  if (pathname.startsWith('/portfolio') || pathname.startsWith('/galeria')) return 'portfolio';
-  if (pathname.startsWith('/contactos')) return 'contactos';
-  return null;
-}
+// Garante que a expansão inicial da barra só ocorre na primeira visita
+let hasPlayedInitialExpand = false;
 
-/** Estrela de 4 pontas (marca Ama Tec). */
-function SparkStar({ className = '' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
-      <path
-        fill="#F2B84B"
-        d="M12 1.5c.7 5.9 4.6 9.8 10.5 10.5-5.9.7-9.8 4.6-10.5 10.5-.7-5.9-4.6-9.8-10.5-10.5C7.4 11.3 11.3 7.4 12 1.5Z"
-      />
-    </svg>
-  );
-}
-
-const INTRO_KEY = 'amatec_nav_intro';
-let introPlayedInMemory = false;
-
-function introAlreadyPlayed(): boolean {
-  if (introPlayedInMemory) return true;
-  try {
-    return window.sessionStorage.getItem(INTRO_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markIntroPlayed() {
-  introPlayedInMemory = true;
-  try {
-    window.sessionStorage.setItem(INTRO_KEY, '1');
-  } catch {
-    /* sem armazenamento: só não persiste entre recarregamentos */
-  }
-}
-
-interface GlassNavbarProps {
+export interface GlassNavbarProps {
   mobileMenuOpen: boolean;
   onToggleMobileMenu: () => void;
 }
@@ -114,50 +129,51 @@ interface GlassNavbarProps {
 export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarProps) {
   const { settings, isAdmin } = useAppContext();
   const location = useLocation();
-  const reduceMotion = useReducedMotion();
-  const isHome = location.pathname === '/';
+  const prefersReducedMotion = useReducedMotion();
 
-  const [expanded, setExpanded] = useState(() => (typeof window === 'undefined' ? true : introAlreadyPlayed()));
+  const [isExpanded, setIsExpanded] = useState<boolean>(() => {
+    if (prefersReducedMotion || hasPlayedInitialExpand) return true;
+    return false;
+  });
   const [scrolled, setScrolled] = useState(false);
-  const [hoveredKey, setHoveredKey] = useState<NavKey | null>(null);
+  const [hoveredNav, setHoveredNav] = useState<CenterNavId | null>(null);
+  const [focusedNav, setFocusedNav] = useState<CenterNavId | null>(null);
+  const [logoReady, setLogoReady] = useState(false);
+  const openedByMouseRef = useRef<number>(0);
+
+  useEffect(() => {
+    setLogoReady(false);
+  }, [settings.logoUrl]);
 
   const {
-    isOpen: megaOpen,
-    containerRef: triggerWrapRef,
-    submenuRef: panelRef,
-    openMenu: openMega,
-    closeMenuImmediate: closeMega,
-    setIsOpen: setMegaOpen,
+    isOpen: servicesMenuOpen,
+    setIsOpen: setServicesMenuOpen,
+    containerRef: rootRef,
+    submenuRef: megaMenuRef,
+    openMenu: openServicesMenu,
+    closeMenuImmediate: closeServicesMenu,
     scheduleCloseWithTriangle,
   } = useSafeTriangle(260);
-  const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
-  const lastPointerType = useRef<string>('mouse');
-  // Após mudar de rota, o rato continua sobre o painel que está a sair: não deixar o hover reabri-lo.
-  const suppressOpenUntil = useRef(0);
-  const hoverOpenMega = useCallback(() => {
-    if (performance.now() < suppressOpenUntil.current) return;
-    openMega();
-  }, [openMega]);
 
-  const isMac =
-    typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || '');
-
-  // Expansão inicial (uma vez por sessão; não repete a cada mudança de página)
   useEffect(() => {
-    if (expanded) {
-      markIntroPlayed();
+    if (prefersReducedMotion) {
+      hasPlayedInitialExpand = true;
+      setIsExpanded(true);
       return;
     }
-    const t = window.setTimeout(() => {
-      setExpanded(true);
-      markIntroPlayed();
-    }, reduceMotion ? 0 : 350);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!hasPlayedInitialExpand) {
+      hasPlayedInitialExpand = true;
+      const timer = window.setTimeout(() => {
+        setIsExpanded(true);
+      }, 80);
+      return () => window.clearTimeout(timer);
+    }
+  }, [prefersReducedMotion]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
+    const onScroll = () => {
+      setScrolled(window.scrollY > 24);
+    };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -165,320 +181,531 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
 
   // Fecha o mega-menu ao mudar de rota
   useEffect(() => {
-    suppressOpenUntil.current = performance.now() + 700;
-    closeMega();
-    setHoveredKey(null);
-  }, [location.pathname, closeMega]);
+    closeServicesMenu();
+    setHoveredNav(null);
+    setFocusedNav(null);
+  }, [location.pathname, closeServicesMenu]);
 
-  // Fecha ao clicar fora e com Escape
+  // Fecha ao clicar fora ou com Escape
   useEffect(() => {
-    if (!megaOpen) return;
     const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (triggerWrapRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-      closeMega();
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        closeServicesMenu();
+        setHoveredNav(null);
+        setFocusedNav(null);
+      }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closeMega();
-        triggerBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && servicesMenuOpen) {
+        closeServicesMenu();
+        setHoveredNav(null);
+        setFocusedNav(null);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKeyDown);
     };
-  }, [megaOpen, closeMega, triggerWrapRef, panelRef]);
+  }, [rootRef, servicesMenuOpen, closeServicesMenu]);
 
-  const toggleExpanded = useCallback(() => {
-    setExpanded((v) => {
-      if (v) closeMega();
-      return !v;
+  const isHome = location.pathname === '/';
+
+  const activeRouteNav: CenterNavId | null = (() => {
+    const p = location.pathname;
+    if (p === '/') return 'home';
+    if (p === '/sobre-nos') return 'about';
+    if (p.startsWith('/servicos') || p.startsWith('/equipamentos') || p === '/como-funciona') {
+      return 'services';
+    }
+    if (p === '/portfolio' || p === '/galeria') return 'portfolio';
+    if (p === '/contactos') return 'contact';
+    return null;
+  })();
+
+  const highlightedNav: CenterNavId | null =
+    hoveredNav ?? focusedNav ?? (servicesMenuOpen ? 'services' : activeRouteNav);
+
+  const glassSurfaceClass = isHome
+    ? scrolled
+      ? 'bg-white/80'
+      : 'bg-white/55'
+    : 'bg-white/70';
+
+  const handleToggleCollapse = () => {
+    setIsExpanded((prev) => {
+      const next = !prev;
+      if (!next) {
+        closeServicesMenu();
+        setHoveredNav(null);
+        setFocusedNav(null);
+      }
+      return next;
     });
-  }, [closeMega]);
+  };
 
-  const activeKey = activeKeyFor(location.pathname);
-  const pillKey = hoveredKey ?? activeKey;
+  const handleNavHover = (id: CenterNavId, pointerType?: string) => {
+    setHoveredNav(id);
+    if (id === 'services') {
+      if (pointerType === 'mouse') {
+        openedByMouseRef.current = Date.now();
+        openServicesMenu();
+      }
+    } else {
+      closeServicesMenu();
+    }
+  };
 
-  const spring = reduceMotion
-    ? { duration: 0 }
-    : ({ type: 'spring', stiffness: 380, damping: 34, mass: 0.9 } as const);
+  const handleNavFocus = (id: CenterNavId) => {
+    setFocusedNav(id);
+    if (id !== 'services') {
+      closeServicesMenu();
+    }
+  };
 
-  const glassBg = isHome && !scrolled ? 'bg-white/55' : isHome ? 'bg-white/80' : 'bg-white/70';
-
-  const hasLogo = isSafeImageUrl(settings.logoUrl);
-
-  const topOffset = 'max(0.75rem, env(safe-area-inset-top, 0px))';
+  const navMotionDuration = prefersReducedMotion ? 0 : 0.45;
 
   return (
-    <header
-      className="sticky z-40 h-14 pointer-events-none"
-      style={{ top: topOffset, marginTop: topOffset }}
-    >
-      <div className="relative max-w-[1100px] mx-auto px-3 sm:px-4 h-full">
-        {/* Cápsula principal */}
-        <motion.div
+    <div className="sticky top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-40 mt-3 h-[56px] px-3 sm:px-4 flex items-start justify-center pointer-events-none">
+      <div
+        ref={rootRef}
+        onMouseLeave={(e) => {
+          setHoveredNav(null);
+          scheduleCloseWithTriangle(e);
+        }}
+        className="pointer-events-auto relative w-full max-w-[1100px] flex flex-col items-start"
+      >
+        {/* Cápsula principal em vidro fosco */}
+        <motion.nav
+          aria-label="Navegação principal"
           initial={false}
-          animate={{ width: expanded ? '100%' : 56 }}
-          transition={spring}
-          className={`pointer-events-auto h-14 overflow-hidden rounded-full backdrop-blur-xl border border-white/40 shadow-lg shadow-[#0B1F3A]/10 transition-colors duration-300 ${glassBg}`}
+          animate={{
+            width: isExpanded ? '100%' : '54px',
+          }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0 }
+              : { duration: navMotionDuration, ease: [0.16, 1, 0.3, 1] }
+          }
+          className={`relative flex items-center h-[54px] p-1.5 rounded-full backdrop-blur-xl border border-white/40 shadow-lg shadow-[#0B1F3A]/10 transition-colors duration-200 overflow-hidden ${glassSurfaceClass}`}
         >
-          <nav
-            aria-label="Navegação principal"
-            className="h-full flex items-center gap-1 pl-2 pr-2 sm:pr-3 whitespace-nowrap"
+          {/* Botão circular navy esquerdo com estrela de 4 pontas dourada */}
+          <button
+            type="button"
+            onClick={handleToggleCollapse}
+            aria-expanded={isExpanded}
+            aria-label={isExpanded ? 'Recolher barra de navegação' : 'Expandir barra de navegação'}
+            title={isExpanded ? 'Recolher barra de navegação' : 'Expandir barra de navegação'}
+            className="hit-slop relative z-20 w-10 h-10 rounded-full bg-[#0B1F3A] text-[#F2B84B] flex items-center justify-center shrink-0 hover:bg-[#123E68] transition-colors cursor-pointer"
           >
-            <button
-              type="button"
-              onClick={toggleExpanded}
-              aria-label={expanded ? 'Recolher barra de navegação' : 'Expandir barra de navegação'}
-              aria-expanded={expanded}
-              title={expanded ? 'Recolher barra' : 'Expandir barra'}
-              className={`shrink-0 w-10 h-10 rounded-full bg-[#0B1F3A] flex items-center justify-center hover:bg-[#123E68] transition-colors ${FOCUS}`}
+            <motion.span
+              animate={{ rotate: isExpanded ? 0 : -45 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 360, damping: 26 }
+              }
+              className="flex items-center justify-center"
             >
-              <SparkStar className="w-5 h-5" />
-            </button>
-
-            <motion.div
-              animate={{ opacity: expanded ? 1 : 0 }}
-              transition={reduceMotion ? { duration: 0 } : { duration: 0.2, delay: expanded ? 0.12 : 0 }}
-              inert={!expanded}
-              aria-hidden={!expanded}
-              className="flex-1 min-w-0 flex items-center gap-1"
-            >
-              <SmartLink
-                to="/"
-                aria-label={`${AMA_TEC_INFO.brandName} — página inicial`}
-                className={`ml-1 mr-1 shrink-0 inline-flex items-center rounded-full px-1.5 py-1 text-lg font-bold tracking-tight text-[#0B1F3A] ${FOCUS}`}
+              <svg
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+                className="w-4 h-4 text-[#F2B84B]"
               >
-                {hasLogo ? (
-                  <img
-                    src={settings.logoUrl}
-                    alt={AMA_TEC_INFO.brandName}
-                    referrerPolicy="no-referrer"
-                    className="h-8 w-auto max-w-[130px] object-contain"
-                  />
-                ) : (
-                  <span>Ama Tec</span>
-                )}
-              </SmartLink>
+                <path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4L12 2Z" />
+              </svg>
+            </motion.span>
+          </button>
 
-              {/* Centro (desktop) */}
-              <ul
-                className="hidden lg:flex flex-1 items-center justify-center gap-0.5"
-                onMouseLeave={() => setHoveredKey(null)}
+          {/* Conteúdo expansível da barra */}
+          <AnimatePresence initial={false}>
+            {isExpanded && (
+              <motion.div
+                key="glass-navbar-content"
+                initial={prefersReducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.22 }}
+                className="flex-1 min-w-0 flex items-center justify-between gap-2 pl-2.5 sm:pl-3 pr-0.5"
               >
-                {CENTER_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeKey === item.key;
-                  const showPill = pillKey === item.key;
-                  const content = (
-                    <>
-                      {showPill && (
-                        <motion.span
-                          layoutId="nav-pill"
-                          transition={spring}
-                          aria-hidden="true"
-                          className="absolute inset-0 rounded-full bg-white/70 ring-1 ring-[#0B1F3A]/10"
-                        />
-                      )}
-                      <span className="relative z-10 inline-flex items-center gap-1.5">
-                        <Icon className="hidden xl:block w-4 h-4" aria-hidden="true" />
-                        <span>{item.label}</span>
-                        {item.key === 'servicos' && (
-                          <ChevronDown
-                            aria-hidden="true"
-                            className={`w-3.5 h-3.5 transition-transform duration-200 ${megaOpen ? 'rotate-180' : ''}`}
-                          />
-                        )}
-                      </span>
-                    </>
-                  );
-                  const base = `relative inline-flex items-center rounded-full px-3 py-2 text-sm font-semibold text-[#0B1F3A] ${FOCUS}`;
-
-                  if (item.key === 'servicos') {
-                    return (
-                      <li key={item.key}>
-                      <div
-                        ref={triggerWrapRef}
-                        onPointerEnter={(e) => {
-                          setHoveredKey(item.key);
-                          if (e.pointerType === 'mouse') hoverOpenMega();
-                        }}
-                        onMouseLeave={(e) => scheduleCloseWithTriangle(e)}
-                      >
-                        <button
-                          ref={triggerBtnRef}
-                          type="button"
-                          aria-haspopup="true"
-                          aria-expanded={megaOpen}
-                          aria-controls="mega-servicos"
-                          aria-current={isActive ? 'page' : undefined}
-                          onPointerDown={(e) => {
-                            lastPointerType.current = e.pointerType;
-                          }}
-                          onFocus={() => setHoveredKey(item.key)}
-                          onClick={(e) => {
-                            // Rato: o hover já abriu; o clique mantém aberto. Toque/teclado: alterna.
-                            if (e.detail > 0 && lastPointerType.current === 'mouse') openMega();
-                            else setMegaOpen((v) => !v);
-                          }}
-                          className={base}
-                        >
-                          {content}
-                        </button>
-                      </div>
-                      </li>
-                    );
-                  }
-
-                  return (
-                    <li key={item.key}>
-                      <SmartLink
-                        to={item.to!}
-                        aria-current={isActive ? 'page' : undefined}
-                        onMouseEnter={() => {
-                          setHoveredKey(item.key);
-                          closeMega();
-                        }}
-                        onFocus={() => {
-                          setHoveredKey(item.key);
-                          closeMega();
-                        }}
-                        className={base}
-                      >
-                        {content}
-                      </SmartLink>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              {/* Direita (desktop) */}
-              <div className="hidden lg:flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openCommandMenu(false)}
-                  aria-label="Pesquisar no site"
-                  title={`Pesquisar (${isMac ? '⌘K' : 'Ctrl+K'})`}
-                  className={`w-9 h-9 inline-flex items-center justify-center rounded-full text-[#0B1F3A] hover:bg-white/70 transition-colors ${FOCUS}`}
-                >
-                  <Search className="w-[18px] h-[18px]" aria-hidden="true" />
-                </button>
+                {/* Logótipo */}
                 <SmartLink
-                  to="/portal-cliente"
-                  aria-label="Portal do Cliente"
-                  title="Portal do Cliente"
-                  aria-current={location.pathname === '/portal-cliente' ? 'page' : undefined}
-                  className={`w-9 h-9 inline-flex items-center justify-center rounded-full text-[#0B1F3A] hover:bg-white/70 transition-colors ${FOCUS}`}
+                  to="/"
+                  onFocus={() => {
+                    setFocusedNav(null);
+                    closeServicesMenu();
+                  }}
+                  className="inline-flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0"
                 >
-                  <UserRound className="w-[18px] h-[18px]" aria-hidden="true" />
+                  {isSafeImageUrl(settings.logoUrl) && (
+                    <img
+                      src={settings.logoUrl}
+                      alt={AMA_TEC_INFO.brandName}
+                      referrerPolicy="no-referrer"
+                      onLoad={(e) => {
+                        if (e.currentTarget.naturalWidth > 0) setLogoReady(true);
+                      }}
+                      onError={() => setLogoReady(false)}
+                      className={
+                        logoReady
+                          ? 'h-7 sm:h-8 w-auto max-w-[115px] sm:max-w-[140px] object-contain'
+                          : 'hidden'
+                      }
+                    />
+                  )}
+                  {(!isSafeImageUrl(settings.logoUrl) || !logoReady) && (
+                    <span>Ama Tec</span>
+                  )}
                 </SmartLink>
-                <SmartLink
-                  to="/admin"
-                  aria-label={isAdmin ? 'Painel Admin (sessão activa)' : 'Login Admin'}
-                  title={isAdmin ? 'Painel Admin (sessão activa)' : 'Login Admin'}
-                  className={`w-9 h-9 inline-flex items-center justify-center rounded-full text-[#0B1F3A] transition-colors ${
-                    isAdmin ? 'bg-[#F2B84B]/30 ring-1 ring-[#F2B84B] hover:bg-[#F2B84B]/45' : 'hover:bg-white/70'
-                  } ${FOCUS}`}
-                >
-                  <ShieldCheck className="w-[18px] h-[18px]" aria-hidden="true" />
-                </SmartLink>
-                <SmartLink
-                  to="/agendamento"
-                  className={`ml-1 inline-flex items-center gap-1.5 rounded-full bg-[#0B1F3A] text-white px-4 py-2.5 text-sm font-semibold hover:bg-[#123E68] transition-colors ${FOCUS}`}
-                >
-                  <span className="xl:hidden">Agendar</span>
-                  <span className="hidden xl:inline">Agendar Assistência</span>
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </SmartLink>
-              </div>
 
-              {/* Direita (telemóvel/tablet) */}
-              <div className="flex lg:hidden items-center gap-1 ml-auto shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openCommandMenu(false)}
-                  aria-label="Pesquisar no site"
-                  title="Pesquisar"
-                  className={`w-10 h-10 inline-flex items-center justify-center rounded-full text-[#0B1F3A] hover:bg-white/70 ${FOCUS}`}
-                >
-                  <Search className="w-5 h-5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleMobileMenu}
-                  aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
-                  aria-expanded={mobileMenuOpen}
-                  title={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
-                  className={`w-10 h-10 inline-flex items-center justify-center rounded-full text-[#0B1F3A] hover:bg-white/70 ${FOCUS}`}
-                >
-                  {mobileMenuOpen ? <X className="w-5 h-5" aria-hidden="true" /> : <Menu className="w-5 h-5" aria-hidden="true" />}
-                </button>
-              </div>
-            </motion.div>
-          </nav>
-        </motion.div>
+                {/* Links centrais (>= 1024px: texto; >= 1280px: ícone + texto) */}
+                <div className="hidden lg:flex items-center gap-0.5 shrink-0">
+                  <SmartLink
+                    to="/"
+                    aria-current={activeRouteNav === 'home' ? 'page' : undefined}
+                    onPointerEnter={(e) => handleNavHover('home', e.pointerType)}
+                    onFocus={() => handleNavFocus('home')}
+                    onBlur={() => setFocusedNav(null)}
+                    className={`relative z-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] xl:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      highlightedNav === 'home'
+                        ? 'text-[#0B1F3A] font-semibold'
+                        : 'text-[#0B1F3A]/85 hover:text-[#0B1F3A]'
+                    }`}
+                  >
+                    {highlightedNav === 'home' && (
+                      <motion.span
+                        layoutId="nav-pill"
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 420, damping: 32, mass: 0.78 }
+                        }
+                        className="absolute inset-0 rounded-full bg-white/70 ring-1 ring-[#0B1F3A]/10 -z-10"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <House className="hidden xl:inline-block w-4 h-4 shrink-0" strokeWidth={1.75} />
+                    <span>Início</span>
+                  </SmartLink>
 
-        {/* Mega-menu: irmão da cápsula (backdrop-blur não funciona dentro de outro backdrop-blur) */}
+                  <SmartLink
+                    to="/sobre-nos"
+                    aria-current={activeRouteNav === 'about' ? 'page' : undefined}
+                    onPointerEnter={(e) => handleNavHover('about', e.pointerType)}
+                    onFocus={() => handleNavFocus('about')}
+                    onBlur={() => setFocusedNav(null)}
+                    className={`relative z-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] xl:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      highlightedNav === 'about'
+                        ? 'text-[#0B1F3A] font-semibold'
+                        : 'text-[#0B1F3A]/85 hover:text-[#0B1F3A]'
+                    }`}
+                  >
+                    {highlightedNav === 'about' && (
+                      <motion.span
+                        layoutId="nav-pill"
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 420, damping: 32, mass: 0.78 }
+                        }
+                        className="absolute inset-0 rounded-full bg-white/70 ring-1 ring-[#0B1F3A]/10 -z-10"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Info className="hidden xl:inline-block w-4 h-4 shrink-0" strokeWidth={1.75} />
+                    <span>Sobre Nós</span>
+                  </SmartLink>
+
+                  {/* Botão Serviços que abre o mega-menu */}
+                  <button
+                    type="button"
+                    aria-expanded={servicesMenuOpen}
+                    aria-haspopup="menu"
+                    aria-current={activeRouteNav === 'services' ? 'page' : undefined}
+                    onPointerEnter={(e) => handleNavHover('services', e.pointerType)}
+                    onFocus={() => handleNavFocus('services')}
+                    onBlur={() => setFocusedNav(null)}
+                    onClick={() => {
+                      const recentlyOpenedByMouse = Date.now() - openedByMouseRef.current < 260;
+                      if (recentlyOpenedByMouse && servicesMenuOpen) return;
+                      setServicesMenuOpen((v) => !v);
+                    }}
+                    className={`relative z-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] xl:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      highlightedNav === 'services'
+                        ? 'text-[#0B1F3A] font-semibold'
+                        : 'text-[#0B1F3A]/85 hover:text-[#0B1F3A]'
+                    }`}
+                  >
+                    {highlightedNav === 'services' && (
+                      <motion.span
+                        layoutId="nav-pill"
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 420, damping: 32, mass: 0.78 }
+                        }
+                        className="absolute inset-0 rounded-full bg-white/70 ring-1 ring-[#0B1F3A]/10 -z-10"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Wrench className="hidden xl:inline-block w-4 h-4 shrink-0" strokeWidth={1.75} />
+                    <span>Serviços</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                        servicesMenuOpen ? 'rotate-180' : ''
+                      }`}
+                      strokeWidth={2}
+                    />
+                  </button>
+
+                  <SmartLink
+                    to="/portfolio"
+                    aria-current={activeRouteNav === 'portfolio' ? 'page' : undefined}
+                    onPointerEnter={(e) => handleNavHover('portfolio', e.pointerType)}
+                    onFocus={() => handleNavFocus('portfolio')}
+                    onBlur={() => setFocusedNav(null)}
+                    className={`relative z-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] xl:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      highlightedNav === 'portfolio'
+                        ? 'text-[#0B1F3A] font-semibold'
+                        : 'text-[#0B1F3A]/85 hover:text-[#0B1F3A]'
+                    }`}
+                  >
+                    {highlightedNav === 'portfolio' && (
+                      <motion.span
+                        layoutId="nav-pill"
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 420, damping: 32, mass: 0.78 }
+                        }
+                        className="absolute inset-0 rounded-full bg-white/70 ring-1 ring-[#0B1F3A]/10 -z-10"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Images className="hidden xl:inline-block w-4 h-4 shrink-0" strokeWidth={1.75} />
+                    <span>Portfólio</span>
+                  </SmartLink>
+
+                  <SmartLink
+                    to="/contactos"
+                    aria-current={activeRouteNav === 'contact' ? 'page' : undefined}
+                    onPointerEnter={(e) => handleNavHover('contact', e.pointerType)}
+                    onFocus={() => handleNavFocus('contact')}
+                    onBlur={() => setFocusedNav(null)}
+                    className={`relative z-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] xl:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      highlightedNav === 'contact'
+                        ? 'text-[#0B1F3A] font-semibold'
+                        : 'text-[#0B1F3A]/85 hover:text-[#0B1F3A]'
+                    }`}
+                  >
+                    {highlightedNav === 'contact' && (
+                      <motion.span
+                        layoutId="nav-pill"
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 420, damping: 32, mass: 0.78 }
+                        }
+                        className="absolute inset-0 rounded-full bg-white/70 ring-1 ring-[#0B1F3A]/10 -z-10"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Phone className="hidden xl:inline-block w-4 h-4 shrink-0" strokeWidth={1.75} />
+                    <span>Contactos</span>
+                  </SmartLink>
+                </div>
+
+                {/* Ações direitas (Desktop >= 1024px) */}
+                <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openCommandMenu(false)}
+                    onPointerEnter={() => {
+                      setHoveredNav(null);
+                      closeServicesMenu();
+                    }}
+                    onFocus={() => closeServicesMenu()}
+                    aria-label="Pesquisar no site"
+                    title="Pesquisar no site"
+                    className="hit-slop w-9 h-9 rounded-full inline-flex items-center justify-center text-[#0B1F3A] hover:bg-white/70 transition-colors cursor-pointer"
+                  >
+                    <Search className="w-4 h-4" strokeWidth={1.85} />
+                  </button>
+
+                  <SmartLink
+                    to="/portal-cliente"
+                    onPointerEnter={() => {
+                      setHoveredNav(null);
+                      closeServicesMenu();
+                    }}
+                    onFocus={() => closeServicesMenu()}
+                    aria-label="Portal do Cliente"
+                    title="Portal do Cliente"
+                    aria-current={location.pathname === '/portal-cliente' ? 'page' : undefined}
+                    className="hit-slop w-9 h-9 rounded-full inline-flex items-center justify-center text-[#0B1F3A] hover:bg-white/70 transition-colors"
+                  >
+                    <User className="w-4 h-4" strokeWidth={1.85} />
+                  </SmartLink>
+
+                  <SmartLink
+                    to="/admin"
+                    onPointerEnter={() => {
+                      setHoveredNav(null);
+                      closeServicesMenu();
+                    }}
+                    onFocus={() => closeServicesMenu()}
+                    aria-label={isAdmin ? 'Painel Admin (Activo)' : 'Login Administrativo'}
+                    title={isAdmin ? 'Painel Admin (Activo)' : 'Login Administrativo'}
+                    aria-current={location.pathname === '/admin' ? 'page' : undefined}
+                    className={`hit-slop w-9 h-9 rounded-full inline-flex items-center justify-center transition-colors ${
+                      isAdmin
+                        ? 'bg-[#F2B84B]/30 text-[#0B1F3A] ring-1 ring-[#F2B84B]'
+                        : 'text-[#0B1F3A] hover:bg-white/70'
+                    }`}
+                  >
+                    <ShieldCheck
+                      className={`w-4 h-4 ${isAdmin ? 'text-[#0B1F3A]' : ''}`}
+                      strokeWidth={1.85}
+                    />
+                  </SmartLink>
+
+                  <SmartLink
+                    to="/agendamento"
+                    onPointerEnter={() => {
+                      setHoveredNav(null);
+                      closeServicesMenu();
+                    }}
+                    onFocus={() => closeServicesMenu()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0B1F3A] text-white text-xs xl:text-sm font-semibold hover:bg-[#123E68] transition-colors whitespace-nowrap shrink-0 ml-1"
+                  >
+                    <span className="xl:hidden">Agendar</span>
+                    <span className="hidden xl:inline">Agendar Assistência</span>
+                    <ArrowRight className="w-3.5 h-3.5 xl:w-4 xl:h-4 shrink-0" strokeWidth={2} />
+                  </SmartLink>
+                </div>
+
+                {/* Cápsula compacta abaixo de 1024px: pesquisa + menu */}
+                <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openCommandMenu(false)}
+                    aria-label="Pesquisar no site"
+                    title="Pesquisar no site"
+                    className="hit-slop w-9 h-9 rounded-full inline-flex items-center justify-center text-[#0B1F3A] hover:bg-white/60 transition-colors cursor-pointer"
+                  >
+                    <Search className="w-4 h-4" strokeWidth={1.9} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleMobileMenu}
+                    aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+                    title={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+                    aria-expanded={mobileMenuOpen}
+                    className="hit-slop w-9 h-9 rounded-full inline-flex items-center justify-center bg-[#0B1F3A] text-white hover:bg-[#123E68] transition-colors cursor-pointer"
+                  >
+                    {mobileMenuOpen ? (
+                      <X className="w-4 h-4" strokeWidth={2} />
+                    ) : (
+                      <Menu className="w-4 h-4" strokeWidth={2} />
+                    )}
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.nav>
+
+        {/* Mega-menu "Serviços" — irmão da cápsula (backdrop-blur independente) */}
         <AnimatePresence>
-          {megaOpen && expanded && (
+          {isExpanded && servicesMenuOpen && (
             <motion.div
-              key="mega-servicos"
-              ref={panelRef}
-              id="mega-servicos"
-              role="region"
-              aria-label="Serviços Ama Tec"
-              initial={{ opacity: 0, scale: 0.97, y: -8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.98, y: -6 }}
-              transition={spring}
-              onPointerEnter={hoverOpenMega}
-              onMouseLeave={(e) => scheduleCloseWithTriangle(e)}
-              className="pointer-events-auto hidden lg:block absolute left-3 right-3 sm:left-4 sm:right-4 top-full mt-2 origin-top rounded-3xl backdrop-blur-xl bg-white/85 border border-white/40 shadow-2xl shadow-[#0B1F3A]/15 max-h-[calc(100dvh-120px)] overflow-y-auto p-5"
+              ref={megaMenuRef}
+              key="glass-services-megamenu"
+              role="menu"
+              aria-label="Os nossos serviços"
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
+              animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0.1 }
+                  : { duration: 0.2, ease: [0.16, 1, 0.3, 1] }
+              }
+              onMouseEnter={() => {
+                setHoveredNav('services');
+                openServicesMenu();
+              }}
+              className="hidden lg:block absolute top-full mt-3 inset-x-0 z-50 rounded-3xl bg-white/85 backdrop-blur-xl border border-white/40 shadow-xl shadow-[#0B1F3A]/15 max-h-[calc(100dvh-120px)] overflow-y-auto p-5 xl:p-6 origin-top"
             >
-              <div className="flex items-center justify-between gap-4 mb-4 px-1">
-                <p className="text-xs font-bold tracking-[0.14em] text-[#123E68]">OS NOSSOS SERVIÇOS</p>
+              {/* Cabeçalho interno */}
+              <div className="flex items-center justify-between gap-4 pb-3.5 mb-3.5 border-b border-[#0B1F3A]/10">
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#123E68]">
+                  OS NOSSOS SERVIÇOS
+                </span>
                 <SmartLink
                   to="/servicos"
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-[#0B1F3A] hover:underline ${FOCUS}`}
+                  onClick={() => closeServicesMenu()}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#0B1F3A] hover:text-[#123E68] transition-colors"
                 >
-                  Ver todos <span aria-hidden="true">→</span>
+                  <span>Ver todos →</span>
                 </SmartLink>
               </div>
 
-              <ul className="grid grid-cols-2 xl:grid-cols-3 gap-2">
-                {NAV_SERVICE_ITEMS.map((item) => {
-                  const Icon = SERVICE_ICONS[item.icon];
-                  const current = location.pathname === item.to;
+              {/* Grelha 3x4 (2 colunas em ecrãs médios) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                {MEGA_SERVICES.map((item) => {
+                  const Icon = item.icon;
+                  const isActiveItem = location.pathname === item.to;
                   return (
-                    <li key={item.to}>
-                      <SmartLink
-                        to={item.to}
-                        aria-current={current ? 'page' : undefined}
-                        className={`group flex items-center gap-3 rounded-2xl p-3 transition-colors hover:bg-white/90 ${
-                          current ? 'bg-white/90 ring-1 ring-[#0B1F3A]/10' : ''
-                        } ${FOCUS}`}
+                    <SmartLink
+                      key={item.to}
+                      to={item.to}
+                      role="menuitem"
+                      onClick={() => closeServicesMenu()}
+                      className={`group flex items-start gap-3 p-2.5 rounded-2xl transition-colors ${
+                        isActiveItem
+                          ? 'bg-white shadow-sm ring-1 ring-[#0B1F3A]/15'
+                          : 'hover:bg-white/80 focus-visible:bg-white/80'
+                      }`}
+                    >
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
+                          isActiveItem
+                            ? 'bg-[#0B1F3A] text-[#F2B84B] border-[#0B1F3A]'
+                            : 'bg-[#0B1F3A]/8 text-[#0B1F3A] border-[#0B1F3A]/10 group-hover:bg-[#0B1F3A] group-hover:text-[#F2B84B] group-focus-visible:bg-[#0B1F3A] group-focus-visible:text-[#F2B84B]'
+                        }`}
                       >
-                        <span className="shrink-0 w-11 h-11 rounded-xl bg-[#123E68]/10 border border-[#123E68]/10 text-[#123E68] flex items-center justify-center group-hover:bg-[#123E68] group-hover:text-white transition-colors">
-                          <Icon className="w-5 h-5" aria-hidden="true" />
+                        <Icon className="w-4 h-4" strokeWidth={1.8} />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[13px] font-bold text-[#0B1F3A] leading-tight">
+                          {item.title}
                         </span>
-                        <span className="min-w-0">
-                          <span className="block text-sm font-bold text-[#0B1F3A] leading-snug">{item.title}</span>
-                          <span className="block text-xs text-slate-600 leading-snug">{item.subtitle}</span>
+                        <span className="block text-xs text-slate-600 leading-snug mt-0.5">
+                          {item.subtitle}
                         </span>
-                      </SmartLink>
-                    </li>
+                      </span>
+                    </SmartLink>
                   );
                 })}
-              </ul>
+              </div>
 
-              <div className="mt-4 pt-3 border-t border-[#0B1F3A]/10 flex items-center gap-4 px-1 text-xs">
-                <SmartLink to="/resultados" className={`rounded-full px-2 py-1 font-medium text-slate-700 hover:text-[#0B1F3A] hover:underline ${FOCUS}`}>
+              {/* Rodapé discreto do painel */}
+              <div className="mt-4 pt-3 border-t border-[#0B1F3A]/10 flex flex-wrap items-center justify-end gap-5 text-xs">
+                <SmartLink
+                  to="/resultados"
+                  onClick={() => closeServicesMenu()}
+                  className="font-medium text-slate-600 hover:text-[#0B1F3A] transition-colors"
+                >
                   Resultados
                 </SmartLink>
-                <SmartLink to="/blog" className={`rounded-full px-2 py-1 font-medium text-slate-700 hover:text-[#0B1F3A] hover:underline ${FOCUS}`}>
+                <SmartLink
+                  to="/blog"
+                  onClick={() => closeServicesMenu()}
+                  className="font-medium text-slate-600 hover:text-[#0B1F3A] transition-colors"
+                >
                   Blog Técnico
                 </SmartLink>
               </div>
@@ -486,6 +713,6 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
           )}
         </AnimatePresence>
       </div>
-    </header>
+    </div>
   );
 }

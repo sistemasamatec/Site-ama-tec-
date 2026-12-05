@@ -10,6 +10,7 @@ import { SERVICES_CATALOG } from './src/data/services.ts';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 import { isErpConfigured, writeBookingToErp } from './server/erpBridge.ts';
 import { injectPageMeta, resolvePageMeta } from './server/seoMeta.ts';
+import { parseGoogleMapsUrl, safeGoogleMapsHref } from './src/lib/mediaHelpers.ts';
 import type {
   PendingServerIntake,
   RequestSource,
@@ -77,9 +78,6 @@ function getEncryptionKey(): Buffer | null {
   if (!secret) return null;
   return crypto.createHash('sha256').update(`amatec-aes256:${secret}`).digest();
 }
-
-
-
 
 function encryptSensitiveJson(payload: unknown, key: Buffer): EncryptedBlob {
   const iv = crypto.randomBytes(12);
@@ -421,7 +419,6 @@ async function lookupFirebaseUser(
   }
 }
 
-
 async function verifyAdminBearer(req: Request, res: Response): Promise<boolean> {
   const ip = req.ip || 'unknown';
   const adminKey = `auth-admin:${ip}`;
@@ -563,7 +560,6 @@ function registerErpIntake(input: IntakeInput): {
 
   return { record, deduplicated: false };
 }
-
 
 /** Grava o pedido em `bookings` do ERP. Idempotente (ID determinístico por idempotencyKey). */
 async function syncIntakeToErp(rec: QueuedIntake): Promise<boolean> {
@@ -746,19 +742,21 @@ async function startServer() {
     });
   }
 
-  // Block direct HTTP access to dotfiles, logs, runtime stores, and Firestore rule/config specs
+  // Block direct HTTP access to sensitive dotfiles, logs, runtime stores, and Firestore rule/config specs
   app.use((req, res, next) => {
     const reqPath = (req.path || '/').toLowerCase();
+    const isViteDevDep = !isProd && reqPath.startsWith('/node_modules/.vite/');
     if (
-      reqPath.includes('/.') ||
-      reqPath.startsWith('/.') ||
-      reqPath.endsWith('.log') ||
-      reqPath.startsWith('/firestore.rules') ||
-      reqPath.startsWith('/draft_firestore.rules') ||
-      reqPath === '/firebase-blueprint.json' ||
-      reqPath === '/security_spec.md' ||
-      reqPath === '/walkthrough.md' ||
-      reqPath.startsWith('/scripts/')
+      !isViteDevDep &&
+      (reqPath.includes('/.') ||
+        reqPath.startsWith('/.') ||
+        reqPath.endsWith('.log') ||
+        reqPath.startsWith('/firestore.rules') ||
+        reqPath.startsWith('/draft_firestore.rules') ||
+        reqPath === '/firebase-blueprint.json' ||
+        reqPath === '/security_spec.md' ||
+        reqPath === '/walkthrough.md' ||
+        reqPath.startsWith('/scripts/'))
     ) {
       res.status(404).send('Not found');
       return;
@@ -766,10 +764,9 @@ async function startServer() {
     next();
   });
 
-  // Global Security Headers applied before ALL routes (including uploads and admin APIs)
+  // Global Security Headers applied before ALL routes (preserving AI Studio iframe preview compatibility)
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
@@ -779,11 +776,11 @@ async function startServer() {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     const scriptSrc = isProd
-      ? "script-src 'self' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com"
-      : "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com";
+      ? "script-src 'self' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com"
+      : "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com";
     const connectSrc = isProd
-      ? "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com"
-      : "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com";
+      ? "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com https://maps.gstatic.com"
+      : "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com https://maps.gstatic.com";
     res.setHeader(
       'Content-Security-Policy',
       [
@@ -793,10 +790,11 @@ async function startServer() {
         "font-src 'self' data: https://fonts.gstatic.com",
         "img-src 'self' data: blob: https:",
         connectSrc,
+        "worker-src 'self' blob:",
         "frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com https://*.firebaseapp.com https://www.youtube.com https://www.youtube-nocookie.com",
         "object-src 'none'",
         "base-uri 'self'",
-        "frame-ancestors 'self'",
+        "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.usercontent.goog",
       ].join('; ')
     );
     next();
@@ -1555,6 +1553,82 @@ Página actual do visitante: ${safeCurrentPath}`;
       console.error('Erro no Agente IA Ama Tec.');
       res.status(500).json({
         error: 'Não foi possível processar a análise IA neste momento.',
+      });
+    }
+  });
+
+  // Resolve real Google Maps share/short links safely for the CMS Admin tab (SSRF-hardened allowlist)
+  app.post('/api/maps/resolve', express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
+    if (!(await verifyAdminBearer(req, res))) return;
+    const ip = req.ip || 'unknown';
+    if (!checkRateLimit(`maps-resolve:${ip}`, 30, 60_000)) {
+      res.status(429).json({ error: 'Demasiados pedidos de resolução de mapa. Aguarde um minuto.' });
+      return;
+    }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Pedido inválido.' });
+      return;
+    }
+    const rawUrl = sanitizeText((req.body as { url?: unknown }).url, 600);
+    const initialSafe = safeGoogleMapsHref(rawUrl);
+    if (!initialSafe) {
+      res.status(400).json({
+        error: 'Insira um link HTTPS válido do Google Maps (google.com/maps, maps.google.com ou maps.app.goo.gl).',
+      });
+      return;
+    }
+
+    let currentUrl = initialSafe;
+    try {
+      const initialParsed = parseGoogleMapsUrl(initialSafe);
+      if (initialParsed.isShortLink) {
+        for (let hop = 0; hop < 5; hop += 1) {
+          if (!isSafeExternalHttpsUrl(currentUrl)) break;
+          const host = new URL(currentUrl).hostname.toLowerCase().replace(/^www\./, '');
+          const isGoogleHost =
+            host === 'maps.app.goo.gl' ||
+            host === 'goo.gl' ||
+            /^maps\.google\.[a-z.]{2,10}$/.test(host) ||
+            /^google\.[a-z.]{2,10}$/.test(host);
+          if (!isGoogleHost) break;
+
+          const resp = await fetch(currentUrl, {
+            method: 'GET',
+            redirect: 'manual',
+            headers: { 'User-Agent': 'amatec-maps-resolver/1.0' },
+            signal: AbortSignal.timeout(5000),
+          });
+          const loc = resp.headers.get('location');
+          if (resp.status >= 300 && resp.status < 400 && loc) {
+            const nextUrl = new URL(loc, currentUrl).toString();
+            const safeNext = safeGoogleMapsHref(nextUrl) || (isSafeExternalHttpsUrl(nextUrl) ? nextUrl : null);
+            if (!safeNext) break;
+            const nextHost = new URL(safeNext).hostname.toLowerCase().replace(/^www\./, '');
+            const allowedHop =
+              nextHost === 'maps.app.goo.gl' ||
+              nextHost === 'goo.gl' ||
+              /^maps\.google\.[a-z.]{2,10}$/.test(nextHost) ||
+              /^google\.[a-z.]{2,10}$/.test(nextHost);
+            if (!allowedHop) break;
+            currentUrl = safeNext;
+            continue;
+          }
+          break;
+        }
+      }
+
+      const finalSafe = safeGoogleMapsHref(currentUrl) || initialSafe;
+      const parsed = parseGoogleMapsUrl(finalSafe);
+      res.json({
+        ok: true,
+        resolvedUrl: finalSafe,
+        parsed,
+      });
+    } catch {
+      res.json({
+        ok: true,
+        resolvedUrl: initialSafe,
+        parsed: parseGoogleMapsUrl(initialSafe),
       });
     }
   });

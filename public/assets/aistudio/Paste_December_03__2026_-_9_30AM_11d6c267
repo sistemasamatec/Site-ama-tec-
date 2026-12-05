@@ -1,0 +1,3157 @@
+diff --git a/.dockerignore b/.dockerignore
+new file mode 100644
+index 0000000..4878cb2
+--- /dev/null
++++ b/.dockerignore
+@@ -0,0 +1,8 @@
++node_modules
++dist
++.git
++.env
++.env.*
++!.env.example
++.erp_runtime_store.json
++.erp_uploads
+diff --git a/.env.example b/.env.example
+index f5864a7..0fc43a3 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,6 +1,25 @@
+-ERP_WEBHOOK_SECRET=
+-ERP_WEBHOOK_URL=
++# ---- Ligação ao ERP Ama Tec 365 (Firestore do ERP) — OBRIGATÓRIO em produção ----
++ERP_FIREBASE_PROJECT_ID=
++ERP_FIREBASE_CLIENT_EMAIL=
++# Chave privada PEM codificada em Base64:  base64 -w0 chave.pem   (evita problemas com quebras de linha)
++ERP_FIREBASE_PRIVATE_KEY_B64=
++ERP_FIRESTORE_DATABASE_ID=
++ERP_BOOKINGS_COLLECTION=bookings
++
++# ---- Anti-spam Cloudflare Turnstile ----
++TURNSTILE_SECRET=
++VITE_TURNSTILE_SITE_KEY=
++
++# ---- Persistência (montar um volume e apontar aqui, ex.: /data) ----
++DATA_DIR=
++
++# ---- Portal do cliente (redirecionamento) ----
++VITE_ERP_PORTAL_URL=https://sistema-ama-tec.vercel.app/portal-cliente
++
++# ---- Outros ----
++APP_URL=https://amatec.ao
+ GEMINI_API_KEY=
+ VITE_GOOGLE_MAPS_API_KEY=
+-APP_URL=
+-DATA_ENCRYPTION_KEY=
+\ No newline at end of file
++ERP_WEBHOOK_URL=
++ERP_WEBHOOK_SECRET=
++DATA_ENCRYPTION_KEY=
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+new file mode 100644
+index 0000000..375f44f
+--- /dev/null
++++ b/.github/workflows/ci.yml
+@@ -0,0 +1,18 @@
++name: CI
++on:
++  push:
++    branches: [main]
++  pull_request:
++jobs:
++  check:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 22
++          cache: npm
++      - run: npm ci
++      - run: npm run typecheck
++      - run: npm test
++      - run: npm run build
+diff --git a/DRAFT_firestore.rules b/DRAFT_firestore.rules
+deleted file mode 100644
+index eeb2436..0000000
+--- a/DRAFT_firestore.rules
++++ /dev/null
+@@ -1,479 +0,0 @@
+-rules_version = '2';
+-service cloud.firestore {
+-  match /databases/{database}/documents {
+-    // Global Safety Net
+-    match /{document=**} {
+-      allow read, write: if false;
+-    }
+-
+-    // Core Primitives
+-    function isValidId(id) {
+-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+-    }
+-
+-    function incoming() {
+-      return request.resource.data;
+-    }
+-
+-    function existing() {
+-      return resource.data;
+-    }
+-
+-    function isSignedIn() {
+-      return request.auth != null;
+-    }
+-
+-    function isVerifiedUser() {
+-      return isSignedIn() && request.auth.token.email_verified == true;
+-    }
+-
+-    function isOwner(uid) {
+-      return isVerifiedUser() && uid is string && request.auth.uid == uid;
+-    }
+-
+-    function isBootstrappedAdmin() {
+-      return isVerifiedUser() && request.auth.token.email == 'amatec.electronica@gmail.com';
+-    }
+-
+-    function isAdmin() {
+-      return isBootstrappedAdmin() || (
+-        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+-      );
+-    }
+-
+-    function isValidOptionalString(data, key, maxLen) {
+-      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+-    }
+-
+-    // Entity Validators
+-    function isValidAdminUser(data) {
+-      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'createdAt']) &&
+-        data.keys().hasOnly(['uid', 'email', 'name', 'role', 'createdAt']) &&
+-        isValidId(data.uid) &&
+-        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+-        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+-        data.role in ['admin', 'technician', 'staff'] &&
+-        data.createdAt is timestamp;
+-    }
+-
+-    function isValidClientProfile(data) {
+-      return data.keys().hasAll(['uid', 'fullName', 'phone', 'email', 'clientType', 'consentAccepted', 'createdAt', 'updatedAt']) &&
+-        data.keys().hasOnly([
+-          'uid', 'fullName', 'phone', 'whatsapp', 'email', 'clientType', 'companyName',
+-          'province', 'municipality', 'neighborhood', 'address', 'consentAccepted', 'createdAt', 'updatedAt'
+-        ]) &&
+-        isValidId(data.uid) &&
+-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+-        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+-        isValidOptionalString(data, 'whatsapp', 32) &&
+-        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+-        data.clientType in ['particular', 'empresa'] &&
+-        isValidOptionalString(data, 'companyName', 150) &&
+-        isValidOptionalString(data, 'province', 80) &&
+-        isValidOptionalString(data, 'municipality', 80) &&
+-        isValidOptionalString(data, 'neighborhood', 100) &&
+-        isValidOptionalString(data, 'address', 300) &&
+-        data.consentAccepted is bool &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    function isValidAttachmentNames(data) {
+-      return !('attachmentNames' in data) || (
+-        data.attachmentNames is list &&
+-        data.attachmentNames.size() <= 5 &&
+-        (data.attachmentNames.size() == 0 || (data.attachmentNames[0] is string && data.attachmentNames[0].size() <= 120))
+-      );
+-    }
+-
+-    function isValidAttachmentUrls(data) {
+-      return !('attachmentUrls' in data) || (
+-        data.attachmentUrls is list &&
+-        data.attachmentUrls.size() <= 5 &&
+-        (data.attachmentUrls.size() == 0 || (data.attachmentUrls[0] is string && data.attachmentUrls[0].size() <= 400))
+-      );
+-    }
+-
+-    function isValidServiceRequest(data) {
+-      return data.keys().hasAll([
+-          'requestCode', 'idempotencyKey', 'source', 'clientUid', 'fullName', 'phone', 'email',
+-          'clientType', 'equipmentSlug', 'equipmentName', 'problemDescription', 'serviceMode',
+-          'preferredDate', 'preferredPeriod', 'status', 'consentAccepted', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.keys().hasOnly([
+-          'requestCode', 'idempotencyKey', 'source', 'clientUid', 'fullName', 'phone', 'whatsapp',
+-          'email', 'clientType', 'companyName', 'equipmentSlug', 'equipmentName', 'equipmentCategory',
+-          'brand', 'model', 'serialNumber', 'problemDescription', 'attachmentNames', 'attachmentUrls', 'serviceMode',
+-          'province', 'municipality', 'neighborhood', 'address', 'preferredDate', 'preferredPeriod',
+-          'notes', 'status', 'proposedDate', 'assignedTechnician', 'linkedWorkOrderCode',
+-          'consentAccepted', 'createdAt', 'updatedAt'
+-        ]) &&
+-        isValidId(data.requestCode) &&
+-        isValidId(data.idempotencyKey) &&
+-        data.source in ['WEBSITE', 'AI_AGENT'] &&
+-        isValidId(data.clientUid) &&
+-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+-        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+-        isValidOptionalString(data, 'whatsapp', 32) &&
+-        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+-        data.clientType in ['particular', 'empresa'] &&
+-        isValidOptionalString(data, 'companyName', 150) &&
+-        data.equipmentSlug is string && data.equipmentSlug.size() >= 2 && data.equipmentSlug.size() <= 100 &&
+-        data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
+-        isValidOptionalString(data, 'equipmentCategory', 100) &&
+-        isValidOptionalString(data, 'brand', 80) &&
+-        isValidOptionalString(data, 'model', 80) &&
+-        isValidOptionalString(data, 'serialNumber', 80) &&
+-        data.problemDescription is string && data.problemDescription.size() >= 5 && data.problemDescription.size() <= 2000 &&
+-        isValidAttachmentNames(data) &&
+-        isValidAttachmentUrls(data) &&
+-        data.serviceMode in ['domicilio', 'oficina', 'empresa'] &&
+-        isValidOptionalString(data, 'province', 80) &&
+-        isValidOptionalString(data, 'municipality', 80) &&
+-        isValidOptionalString(data, 'neighborhood', 100) &&
+-        isValidOptionalString(data, 'address', 300) &&
+-        data.preferredDate is string && data.preferredDate.size() >= 4 && data.preferredDate.size() <= 32 &&
+-        data.preferredPeriod in ['manha', 'tarde', 'flexivel'] &&
+-        isValidOptionalString(data, 'notes', 1000) &&
+-        data.status in [
+-          'Pendente de confirmação',
+-          'Confirmado',
+-          'Reagendamento solicitado',
+-          'Técnico atribuído',
+-          'Em atendimento',
+-          'Concluído',
+-          'Cancelado'
+-        ] &&
+-        isValidOptionalString(data, 'proposedDate', 32) &&
+-        isValidOptionalString(data, 'assignedTechnician', 120) &&
+-        isValidOptionalString(data, 'linkedWorkOrderCode', 40) &&
+-        data.consentAccepted is bool &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    function isValidWorkOrder(data) {
+-      return data.keys().hasAll([
+-          'osNumber', 'requestId', 'clientUid', 'clientName', 'equipmentName',
+-          'status', 'quoteStatus', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.keys().hasOnly([
+-          'osNumber', 'requestId', 'clientUid', 'clientName', 'equipmentName',
+-          'brand', 'model', 'diagnosis', 'quoteAmountAoa', 'quoteStatus',
+-          'status', 'assignedTechnician', 'documentNotes', 'createdAt', 'updatedAt'
+-        ]) &&
+-        isValidId(data.osNumber) &&
+-        isValidId(data.requestId) &&
+-        isValidId(data.clientUid) &&
+-        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+-        data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
+-        isValidOptionalString(data, 'brand', 80) &&
+-        isValidOptionalString(data, 'model', 80) &&
+-        isValidOptionalString(data, 'diagnosis', 2000) &&
+-        (!('quoteAmountAoa' in data) || (data.quoteAmountAoa is number && data.quoteAmountAoa >= 0)) &&
+-        data.quoteStatus in ['Pendente', 'Disponibilizado', 'Aprovado', 'Recusado'] &&
+-        data.status in [
+-          'Pendente de confirmação',
+-          'Confirmado',
+-          'Técnico atribuído',
+-          'Em atendimento',
+-          'Concluído',
+-          'Cancelado'
+-        ] &&
+-        isValidOptionalString(data, 'assignedTechnician', 120) &&
+-        isValidOptionalString(data, 'documentNotes', 1000) &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    function isValidAuditLog(data) {
+-      return data.keys().hasAll(['entityType', 'entityId', 'action', 'actorUid', 'details', 'createdAt']) &&
+-        data.keys().hasOnly(['entityType', 'entityId', 'action', 'actorUid', 'actorEmail', 'details', 'createdAt']) &&
+-        data.entityType in ['service_request', 'work_order', 'client', 'portfolio', 'blog', 'settings'] &&
+-        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+-        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+-        isValidId(data.actorUid) &&
+-        isValidOptionalString(data, 'actorEmail', 200) &&
+-        data.details is string && data.details.size() >= 1 && data.details.size() <= 1000 &&
+-        data.createdAt is timestamp;
+-    }
+-
+-    function isValidPortfolioItem(data) {
+-      return data.keys().hasAll([
+-          'equipmentName', 'problemIdentified', 'interventionExecuted', 'resultSummary',
+-          'serviceDate', 'published', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.keys().hasOnly([
+-          'equipmentName', 'brand', 'problemIdentified', 'interventionExecuted', 'resultSummary',
+-          'serviceDate', 'beforeNote', 'afterNote', 'imageUrl', 'published', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
+-        isValidOptionalString(data, 'brand', 80) &&
+-        data.problemIdentified is string && data.problemIdentified.size() >= 5 && data.problemIdentified.size() <= 1000 &&
+-        data.interventionExecuted is string && data.interventionExecuted.size() >= 5 && data.interventionExecuted.size() <= 1500 &&
+-        data.resultSummary is string && data.resultSummary.size() >= 5 && data.resultSummary.size() <= 600 &&
+-        data.serviceDate is string && data.serviceDate.size() >= 4 && data.serviceDate.size() <= 32 &&
+-        isValidOptionalString(data, 'beforeNote', 400) &&
+-        isValidOptionalString(data, 'afterNote', 400) &&
+-        isValidOptionalString(data, 'imageUrl', 400) &&
+-        data.published is bool &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    function isValidBlogPost(data) {
+-      return data.keys().hasAll([
+-          'slug', 'title', 'category', 'excerpt', 'content', 'authorName',
+-          'published', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.keys().hasOnly([
+-          'slug', 'title', 'category', 'excerpt', 'content', 'authorName',
+-          'imageUrl', 'published', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 128 && data.slug.matches('^[a-z0-9_\\-]+$') &&
+-        data.title is string && data.title.size() >= 5 && data.title.size() <= 180 &&
+-        data.category in [
+-          'Dicas de manutenção',
+-          'Cuidados com electrodomésticos',
+-          'Problemas frequentes',
+-          'Tecnologia',
+-          'Informática',
+-          'Equipamentos industriais',
+-          'Segurança eléctrica',
+-          'Inovação',
+-          'Novidades Ama Tec'
+-        ] &&
+-        data.excerpt is string && data.excerpt.size() >= 10 && data.excerpt.size() <= 400 &&
+-        data.content is string && data.content.size() >= 20 && data.content.size() <= 10000 &&
+-        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 100 &&
+-        isValidOptionalString(data, 'imageUrl', 400) &&
+-        data.published is bool &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    function isValidSiteSettings(data) {
+-      return data.keys().hasAll(['businessHoursWeekdays', 'businessHoursSaturday', 'whatsappNumber', 'phoneSecondary', 'email', 'updatedAt']) &&
+-        data.keys().hasOnly([
+-          'businessHoursWeekdays', 'businessHoursSaturday', 'businessHoursSunday',
+-          'whatsappNumber', 'phoneSecondary', 'email', 'address', 'announcementText',
+-          'heroBadge', 'heroTitle', 'heroSubtitle', 'ctaTitle', 'ctaSubtitle',
+-          'heroImageUrl', 'aboutImageUrl', 'catDomesticImageUrl', 'catIndustrialImageUrl',
+-          'catElectronicsImageUrl', 'equipmentImagesJson', 'logoUrl', 'logoFooterUrl',
+-          'youtubeUrl', 'facebookUrl', 'instagramUrl', 'tiktokUrl', 'linkedinUrl', 'updatedAt'
+-        ]) &&
+-        data.businessHoursWeekdays is string && data.businessHoursWeekdays.size() <= 100 &&
+-        data.businessHoursSaturday is string && data.businessHoursSaturday.size() <= 100 &&
+-        isValidOptionalString(data, 'businessHoursSunday', 100) &&
+-        data.whatsappNumber is string && data.whatsappNumber.size() <= 40 &&
+-        data.phoneSecondary is string && data.phoneSecondary.size() <= 40 &&
+-        data.email is string && data.email.size() <= 120 &&
+-        isValidOptionalString(data, 'address', 200) &&
+-        isValidOptionalString(data, 'announcementText', 300) &&
+-        isValidOptionalString(data, 'heroBadge', 120) &&
+-        isValidOptionalString(data, 'heroTitle', 200) &&
+-        isValidOptionalString(data, 'heroSubtitle', 350) &&
+-        isValidOptionalString(data, 'ctaTitle', 200) &&
+-        isValidOptionalString(data, 'ctaSubtitle', 300) &&
+-        isValidOptionalString(data, 'heroImageUrl', 400) &&
+-        isValidOptionalString(data, 'aboutImageUrl', 400) &&
+-        isValidOptionalString(data, 'catDomesticImageUrl', 400) &&
+-        isValidOptionalString(data, 'catIndustrialImageUrl', 400) &&
+-        isValidOptionalString(data, 'catElectronicsImageUrl', 400) &&
+-        isValidOptionalString(data, 'equipmentImagesJson', 16000) &&
+-        isValidOptionalString(data, 'logoUrl', 400) &&
+-        isValidOptionalString(data, 'logoFooterUrl', 400) &&
+-        isValidOptionalString(data, 'youtubeUrl', 300) &&
+-        isValidOptionalString(data, 'facebookUrl', 300) &&
+-        isValidOptionalString(data, 'instagramUrl', 300) &&
+-        isValidOptionalString(data, 'tiktokUrl', 300) &&
+-        isValidOptionalString(data, 'linkedinUrl', 300) &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    function isValidVideoGalleryItem(data) {
+-      return data.keys().hasAll([
+-          'title', 'youtubeUrl', 'youtubeId', 'category',
+-          'socialPlatform', 'publishedDate', 'published', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.keys().hasOnly([
+-          'title', 'youtubeUrl', 'youtubeId', 'category',
+-          'socialPlatform', 'description', 'publishedDate',
+-          'published', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+-        data.youtubeUrl is string && data.youtubeUrl.size() >= 10 && data.youtubeUrl.size() <= 300 &&
+-        data.youtubeId is string && data.youtubeId.size() >= 6 && data.youtubeId.size() <= 32 &&
+-        data.youtubeId.matches('^[a-zA-Z0-9_\\-]+$') &&
+-        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+-        data.socialPlatform in ['YouTube', 'Instagram', 'TikTok', 'Facebook', 'LinkedIn'] &&
+-        isValidOptionalString(data, 'description', 600) &&
+-        data.publishedDate is string && data.publishedDate.size() >= 4 && data.publishedDate.size() <= 32 &&
+-        data.published is bool &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    // 1. Admins
+-    match /admins/{adminId} {
+-      allow get: if isValidId(adminId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
+-      allow list: if isAdmin();
+-      allow create: if isValidId(adminId) && isAdmin() && isValidAdminUser(incoming()) && incoming().createdAt == request.time;
+-      allow update: if isValidId(adminId) && isAdmin() && isValidAdminUser(incoming()) && incoming().createdAt == existing().createdAt;
+-      allow delete: if isValidId(adminId) && isAdmin();
+-    }
+-
+-    // 2. Clients (PII strictly restricted to owner or admin)
+-    match /clients/{clientId} {
+-      allow get: if isValidId(clientId) && (isOwner(existing().uid) || isAdmin());
+-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+-      allow create: if isValidId(clientId) &&
+-        isVerifiedUser() &&
+-        isValidClientProfile(incoming()) &&
+-        (incoming().uid == request.auth.uid || isAdmin()) &&
+-        incoming().consentAccepted == true &&
+-        incoming().createdAt == request.time &&
+-        incoming().updatedAt == request.time;
+-      allow update: if isValidId(clientId) &&
+-        isValidClientProfile(incoming()) &&
+-        incoming().uid == existing().uid &&
+-        incoming().createdAt == existing().createdAt &&
+-        incoming().updatedAt == request.time &&
+-        (
+-          isAdmin() || (
+-            isOwner(existing().uid) &&
+-            incoming().diff(existing()).affectedKeys().hasOnly([
+-              'fullName', 'phone', 'whatsapp', 'companyName',
+-              'province', 'municipality', 'neighborhood', 'address', 'updatedAt'
+-            ])
+-          )
+-        );
+-      allow delete: if isValidId(clientId) && isAdmin();
+-    }
+-
+-    // 3. Service Requests (ERP intake)
+-    match /service_requests/{requestId} {
+-      allow get: if isValidId(requestId) && (isOwner(existing().clientUid) || isAdmin());
+-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.clientUid == request.auth.uid);
+-      allow create: if isValidId(requestId) &&
+-        isVerifiedUser() &&
+-        isValidServiceRequest(incoming()) &&
+-        incoming().consentAccepted == true &&
+-        incoming().createdAt == request.time &&
+-        incoming().updatedAt == request.time &&
+-        (
+-          isAdmin() || (
+-            incoming().clientUid == request.auth.uid &&
+-            incoming().status == 'Pendente de confirmação' &&
+-            !('assignedTechnician' in incoming()) &&
+-            !('linkedWorkOrderCode' in incoming())
+-          )
+-        );
+-      allow update: if isValidId(requestId) &&
+-        isValidServiceRequest(incoming()) &&
+-        incoming().clientUid == existing().clientUid &&
+-        incoming().requestCode == existing().requestCode &&
+-        incoming().idempotencyKey == existing().idempotencyKey &&
+-        incoming().createdAt == existing().createdAt &&
+-        incoming().updatedAt == request.time &&
+-        (
+-          isAdmin() || (
+-            isOwner(existing().clientUid) &&
+-            !(existing().status in ['Concluído', 'Cancelado']) &&
+-            (
+-              (
+-                incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'preferredDate', 'preferredPeriod', 'updatedAt'])
+-              ) || (
+-                incoming().status == 'Cancelado' &&
+-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+-              )
+-            )
+-          )
+-        );
+-      allow delete: if isValidId(requestId) && isAdmin();
+-    }
+-
+-    // 4. Work Orders (Ordens de Serviço)
+-    match /work_orders/{orderId} {
+-      allow get: if isValidId(orderId) && (isOwner(existing().clientUid) || isAdmin());
+-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.clientUid == request.auth.uid);
+-      allow create: if isValidId(orderId) &&
+-        isAdmin() &&
+-        isValidWorkOrder(incoming()) &&
+-        exists(/databases/$(database)/documents/service_requests/$(incoming().requestId)) &&
+-        incoming().createdAt == request.time &&
+-        incoming().updatedAt == request.time;
+-      allow update: if isValidId(orderId) &&
+-        isValidWorkOrder(incoming()) &&
+-        incoming().osNumber == existing().osNumber &&
+-        incoming().requestId == existing().requestId &&
+-        incoming().clientUid == existing().clientUid &&
+-        incoming().createdAt == existing().createdAt &&
+-        incoming().updatedAt == request.time &&
+-        (
+-          isAdmin() || (
+-            isOwner(existing().clientUid) &&
+-            !(existing().status in ['Concluído', 'Cancelado']) &&
+-            existing().quoteStatus == 'Disponibilizado' &&
+-            incoming().quoteStatus in ['Aprovado', 'Recusado'] &&
+-            incoming().diff(existing()).affectedKeys().hasOnly(['quoteStatus', 'updatedAt'])
+-          )
+-        );
+-      allow delete: if isValidId(orderId) && isAdmin();
+-    }
+-
+-    // 5. Audit Logs (append-only for admins & owner creation trace)
+-    match /audit_logs/{logId} {
+-      allow get, list: if isAdmin();
+-      allow create: if isValidId(logId) &&
+-        isVerifiedUser() &&
+-        isValidAuditLog(incoming()) &&
+-        incoming().actorUid == request.auth.uid &&
+-        incoming().createdAt == request.time;
+-      allow update, delete: if false;
+-    }
+-
+-    // 6. Portfolio Items (public when published, no PII)
+-    match /portfolio_items/{itemId} {
+-      allow get: if isValidId(itemId) && (existing().published == true || isAdmin());
+-      allow list: if isAdmin() || resource.data.published == true;
+-      allow create: if isValidId(itemId) && isAdmin() && isValidPortfolioItem(incoming()) &&
+-        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+-      allow update: if isValidId(itemId) && isAdmin() && isValidPortfolioItem(incoming()) &&
+-        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+-      allow delete: if isValidId(itemId) && isAdmin();
+-    }
+-
+-    // 7. Blog Posts (public when published)
+-    match /blog_posts/{postId} {
+-      allow get: if isValidId(postId) && (existing().published == true || isAdmin());
+-      allow list: if isAdmin() || resource.data.published == true;
+-      allow create: if isValidId(postId) && isAdmin() && isValidBlogPost(incoming()) &&
+-        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+-      allow update: if isValidId(postId) && isAdmin() && isValidBlogPost(incoming()) &&
+-        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+-      allow delete: if isValidId(postId) && isAdmin();
+-    }
+-
+-    // 8. Site Settings
+-    match /site_settings/{settingId} {
+-      allow get, list: if true;
+-      allow create: if isValidId(settingId) && isAdmin() && isValidSiteSettings(incoming()) &&
+-        incoming().updatedAt == request.time;
+-      allow update: if isValidId(settingId) && isAdmin() && isValidSiteSettings(incoming()) &&
+-        incoming().updatedAt == request.time;
+-      allow delete: if isValidId(settingId) && isAdmin();
+-    }
+-
+-    // 9. Video Gallery (YouTube links & connected social channels; public when published)
+-    match /video_gallery/{videoId} {
+-      allow get: if isValidId(videoId) && (existing().published == true || isAdmin());
+-      allow list: if isAdmin() || resource.data.published == true;
+-      allow create: if isValidId(videoId) && isAdmin() && isValidVideoGalleryItem(incoming()) &&
+-        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+-      allow update: if isValidId(videoId) && isAdmin() && isValidVideoGalleryItem(incoming()) &&
+-        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+-      allow delete: if isValidId(videoId) && isAdmin();
+-    }
+-  }
+-}
+diff --git a/Dockerfile b/Dockerfile
+new file mode 100644
+index 0000000..282d13e
+--- /dev/null
++++ b/Dockerfile
+@@ -0,0 +1,23 @@
++# Site Ama Tec — servidor Node (Express + Vite build). Serve em Render, Fly.io, Railway, Cloud Run ou VPS.
++FROM node:22-alpine AS build
++WORKDIR /app
++COPY package*.json ./
++RUN npm ci
++COPY . .
++RUN npm run build
++
++FROM node:22-alpine
++WORKDIR /app
++ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
++COPY package*.json ./
++RUN npm ci --omit=dev && npm cache clean --force
++COPY --from=build /app/dist ./dist
++COPY server.ts firebase-applet-config.json ./
++COPY server ./server
++COPY src/data ./src/data
++COPY src/types ./src/types
++RUN mkdir -p /data
++VOLUME ["/data"]
++EXPOSE 3000
++HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
++CMD ["npx", "tsx", "server.ts"]
+diff --git a/docs/INTEGRATION.md b/docs/INTEGRATION.md
+index 5045919..ac559c7 100644
+--- a/docs/INTEGRATION.md
++++ b/docs/INTEGRATION.md
+@@ -1,61 +1,36 @@
+-# Documentação Técnica — Plataforma Web & Integração ERP Ama Tec
+-
+-## 1. Visão Geral da Arquitectura
+-
+-A plataforma digital da **AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU)** (NIF `5001399837`) integra o website institucional público com o núcleo operacional ERP baseado em **Firebase Firestore + Firebase Authentication** e gateway **Express (`server.ts`)**.
+-
+-### Camadas do Sistema
+-- **Frontend SPA (`React 19 + Vite + TypeScript + Tailwind CSS v4`)**:
+-  - 12 rotas institucionais e operacionais (`/`, `/sobre-nos`, `/servicos`, `/equipamentos`, `/agendamento`, `/como-funciona`, `/portfolio`, `/resultados`, `/blog`, `/contactos`, `/politica-de-privacidade`, `/portal-cliente`).
+-  - 33 páginas individuais de equipamentos (`/equipamentos/:slug`) distribuídas em 3 categorias (Domésticos, Comerciais & Industriais, Electrónica & Informática).
+-  - 10 páginas individuais de serviços (`/servicos/:slug`) e artigos individuais de blog (`/blog/:slug`).
+-  - Consola administrativa ERP & Controlo Total do Site (`/admin`, `/admin/login`, `/erp-admin`).
+-  - Assistente Técnico IA flutuante integrado ao ERP.
+-- **Gateway Server-Side (`server.ts`, porta `3000`)**:
+-  - Proxy de IA Gemini (`POST /api/ai/assistant`) com `@google/genai` e *Function Calling*.
+-  - Entrada segura e idempotente de pedidos de visitantes (`POST /api/erp/requests`), fila de sincronização (`GET /api/erp/intake`, `POST /api/erp/intake/:id/mark-synced`), contactos (`POST /api/contact`) e telemetria agregada sem cookies invasivos (`/api/metrics/track`, `/api/metrics/summary`).
+-  - Geração dinâmica de `/sitemap.xml` e `/robots.txt` para `https://amatec.ao`.
+-- **Base de Dados & Segurança (`Firebase Firestore + Firebase Auth`)**:
+-  - Colecções principais: `/clients`, `/service_requests`, `/work_orders`, `/admins`, `/audit_logs`, `/portfolio_items`, `/blog_posts`, `/site_settings`.
+-  - Regras de segurança validadas com `@firebase/eslint-plugin-security-rules` (`firestore.rules`).
+-
+----
+-
+-## 2. Fluxo de Agendamento e Integração ao ERP
+-
+-1. **Origem (`source`)**: Todo o pedido indica explicitamente `WEBSITE` (formulário `/agendamento`) ou `AI_AGENT` (elevado pelo Assistente Técnico IA).
+-2. **Idempotência (`idempotencyKey`)**:
+-   - Submissões repetidas com a mesma chave não criam clientes, pedidos nem Ordens de Serviço duplicadas.
+-   - O estado inicial é sempre `"Pendente de confirmação"`.
+-3. **Visitantes Autenticados vs. Não Autenticados**:
+-   - **Autenticados (email verificado)**: gravam directamente em `/clients/{uid}`, `/service_requests/{id}` e `/audit_logs/{id}` respeitando o isolamento estrito `clientUid == request.auth.uid`.
+-   - **Visitantes anónimos**: submetem via `POST /api/erp/requests` (validado, sanitizado, com honeypot e rate-limiting). Ficam na fila segura do servidor e são sincronizados para o Firestore pela equipa técnica em `/admin` com 1 clique.
+-4. **Conversão para Ordem de Serviço**:
+-   - Apenas utilizadores autenticados listados em `/admins` ou com o email administrativo autorizado podem converter um pedido em Ordem de Serviço (`OS-YYYY-XXXXXX`) e atribuir técnico, diagnóstico, notas ou orçamento.
+-
+----
+-
+-## 3. Assistente Técnico IA (`/api/ai/assistant`)
+-
+-- Executa exclusivamente no servidor (`GEMINI_API_KEY` nunca exposta no cliente).
+-- **Ferramentas disponíveis**:
+-  - `searchEquipmentCatalog`: consulta o catálogo oficial de 33 equipamentos e 10 serviços.
+-  - `elevateRequestToErp`: regista o pedido completo no ERP com `source: "AI_AGENT"` apenas após recolha dos campos obrigatórios e consentimento explícito (`consentAccepted === true`).
+-
+----
+-
+-## 4. Portal do Cliente (`/portal-cliente`)
+-
+-- Acesso isolado por conta Firebase Auth (`clientUid == request.auth.uid`).
+-- Permite acompanhar pedidos e datas agendadas, alterar data/notas ou cancelar pedido pendente, consultar Ordens de Serviço, aprovar ou recusar orçamentos pendentes e actualizar telefone/endereço de contacto.
+-
+----
+-
+-## 5. Verificação e Comandos
+-
+-- Desenvolvimento local: `npm run dev` (porta `3000`)
+-- Verificação de tipos: `npm run lint` (`tsc --noEmit`)
+-- Compilação de produção: `npm run build` (`vite build`)
+-- Auditoria de regras Firestore: `npx eslint firestore.rules`
+-- Validação de invariantes de segurança: `npx tsx firestore.rules.test.ts`
+-- Verificação automatizada de catálogo, rotas e endpoints: `npx tsx scripts/verify-app.ts`
++# Site Ama Tec — arquitectura e ligação ao ERP (Ama Tec 365)
++
++## Princípio
++O **Ama Tec 365 é a fonte oficial** de pedidos, clientes e Ordens de Serviço. O site é só
++interface pública + gestão de conteúdo. Não existe base de dados paralela de pedidos.
++
++## Fluxo de um pedido
++1. Visitante preenche `/agendamento` → `POST /api/erp/requests` (servidor).
++2. Servidor valida (honeypot, tempo, limite por IP, Turnstile se configurado, campos).
++3. Servidor grava em `bookings` do Firestore do ERP com **Admin SDK**, `status: "pendente"`.
++   - ID do documento determinístico (`sha1(idempotencyKey)`): reenvios nunca duplicam.
++   - Se o ERP não responder → HTTP 503 ao cliente (nunca "sucesso" falso) e **retry em segundo plano** a cada 60 s.
++   - Em produção, sem `ERP_FIREBASE_*` → 503 (falha fechada).
++4. O assistente IA (`elevateRequestToErp`) usa o mesmo caminho, com validação e idempotência.
++5. Acompanhamento: `/portal-cliente` do site redireciona para o Portal do Cliente do ERP.
++
++**Mapeamento de campos:** um único sítio — `mapIntakeToBooking()` em `server/erpBridge.ts`.
++Se o schema de `bookings` do ERP usar outros nomes, ajustar só essa função (o pedido completo
++vai também em `site`).
++
++## Firestore do site (separado, só conteúdo)
++`site_settings`, `portfolio_items`, `blog_posts`, `video_gallery`, `admins`, `audit_logs`.
++`firestore.rules` não contém `clients`, `service_requests` nem `work_orders` (verificado por `npm test`).
++
++## Deploy
++O site é um servidor Node (Express). **Não corre como site estático** (precisa de `/api/*`).
++- `Dockerfile` incluído (Render, Fly.io, Railway, Cloud Run, VPS).
++- Montar um volume em `/data` (`DATA_DIR`): métricas, mensagens de contacto e imagens enviadas vivem aí.
++- Variáveis: ver `.env.example`. Verificar `GET /api/health` (`erpConfigured`, `erpPending`, `captcha`, `persistentDataDir`).
++
++## SEO
++O servidor injeta `title`, `description`, `canonical`, `og:*` e JSON-LD (`Service`) no HTML inicial de cada
++rota (`server/seoMeta.ts`), para WhatsApp/Facebook/Google. Rotas desconhecidas devolvem HTTP 404.
++
++## Comandos
++`npm run dev` · `npm run build` · `npm start` · `npm test` · `npm run typecheck`
+diff --git a/firebase-blueprint.json b/firebase-blueprint.json
+deleted file mode 100644
+index 420c650..0000000
+--- a/firebase-blueprint.json
++++ /dev/null
+@@ -1,767 +0,0 @@
+-{
+-  "entities": {
+-    "AdminUser": {
+-      "title": "AdminUser",
+-      "description": "Authorized staff, technicians, and administrators in the Ama Tec ERP.",
+-      "type": "object",
+-      "properties": {
+-        "uid": {
+-          "type": "string",
+-          "minLength": 1,
+-          "maxLength": 128,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "email": {
+-          "type": "string",
+-          "maxLength": 200
+-        },
+-        "name": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 120
+-        },
+-        "role": {
+-          "type": "string",
+-          "enum": ["admin", "technician", "staff"]
+-        },
+-        "createdAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": ["uid", "email", "name", "role", "createdAt"]
+-    },
+-    "ClientProfile": {
+-      "title": "ClientProfile",
+-      "description": "Customer profile in the Ama Tec ERP with PII isolated to owner and admins.",
+-      "type": "object",
+-      "properties": {
+-        "uid": {
+-          "type": "string",
+-          "minLength": 1,
+-          "maxLength": 128,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "fullName": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 120
+-        },
+-        "phone": {
+-          "type": "string",
+-          "minLength": 6,
+-          "maxLength": 32
+-        },
+-        "whatsapp": {
+-          "type": "string",
+-          "minLength": 6,
+-          "maxLength": 32
+-        },
+-        "email": {
+-          "type": "string",
+-          "maxLength": 200
+-        },
+-        "clientType": {
+-          "type": "string",
+-          "enum": ["particular", "empresa"]
+-        },
+-        "companyName": {
+-          "type": "string",
+-          "maxLength": 150
+-        },
+-        "province": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "municipality": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "neighborhood": {
+-          "type": "string",
+-          "maxLength": 100
+-        },
+-        "address": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "consentAccepted": {
+-          "type": "boolean"
+-        },
+-        "createdAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        },
+-        "updatedAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": ["uid", "fullName", "phone", "email", "clientType", "consentAccepted", "createdAt", "updatedAt"]
+-    },
+-    "ServiceRequest": {
+-      "title": "ServiceRequest",
+-      "description": "Assistance and scheduling request originated from WEBSITE or AI_AGENT integrated into the ERP.",
+-      "type": "object",
+-      "properties": {
+-        "requestCode": {
+-          "type": "string",
+-          "minLength": 5,
+-          "maxLength": 40,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "idempotencyKey": {
+-          "type": "string",
+-          "minLength": 8,
+-          "maxLength": 128,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "source": {
+-          "type": "string",
+-          "enum": ["WEBSITE", "AI_AGENT"]
+-        },
+-        "clientUid": {
+-          "type": "string",
+-          "minLength": 1,
+-          "maxLength": 128,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "fullName": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 120
+-        },
+-        "phone": {
+-          "type": "string",
+-          "minLength": 6,
+-          "maxLength": 32
+-        },
+-        "whatsapp": {
+-          "type": "string",
+-          "maxLength": 32
+-        },
+-        "email": {
+-          "type": "string",
+-          "maxLength": 200
+-        },
+-        "clientType": {
+-          "type": "string",
+-          "enum": ["particular", "empresa"]
+-        },
+-        "companyName": {
+-          "type": "string",
+-          "maxLength": 150
+-        },
+-        "equipmentSlug": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 100
+-        },
+-        "equipmentName": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 140
+-        },
+-        "equipmentCategory": {
+-          "type": "string",
+-          "maxLength": 100
+-        },
+-        "brand": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "model": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "serialNumber": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "problemDescription": {
+-          "type": "string",
+-          "minLength": 5,
+-          "maxLength": 2000
+-        },
+-        "attachmentNames": {
+-          "type": "array"
+-        },
+-        "attachmentUrls": {
+-          "type": "array"
+-        },
+-        "serviceMode": {
+-          "type": "string",
+-          "enum": ["domicilio", "oficina", "empresa"]
+-        },
+-        "province": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "municipality": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "neighborhood": {
+-          "type": "string",
+-          "maxLength": 100
+-        },
+-        "address": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "preferredDate": {
+-          "type": "string",
+-          "maxLength": 32
+-        },
+-        "preferredPeriod": {
+-          "type": "string",
+-          "enum": ["manha", "tarde", "flexivel"]
+-        },
+-        "notes": {
+-          "type": "string",
+-          "maxLength": 1000
+-        },
+-        "status": {
+-          "type": "string",
+-          "enum": [
+-            "Pendente de confirmação",
+-            "Confirmado",
+-            "Reagendamento solicitado",
+-            "Técnico atribuído",
+-            "Em atendimento",
+-            "Concluído",
+-            "Cancelado"
+-          ]
+-        },
+-        "proposedDate": {
+-          "type": "string",
+-          "maxLength": 32
+-        },
+-        "assignedTechnician": {
+-          "type": "string",
+-          "maxLength": 120
+-        },
+-        "linkedWorkOrderCode": {
+-          "type": "string",
+-          "maxLength": 40
+-        },
+-        "consentAccepted": {
+-          "type": "boolean"
+-        },
+-        "createdAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        },
+-        "updatedAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": [
+-        "requestCode",
+-        "idempotencyKey",
+-        "source",
+-        "clientUid",
+-        "fullName",
+-        "phone",
+-        "email",
+-        "clientType",
+-        "equipmentSlug",
+-        "equipmentName",
+-        "problemDescription",
+-        "serviceMode",
+-        "preferredDate",
+-        "preferredPeriod",
+-        "status",
+-        "consentAccepted",
+-        "createdAt",
+-        "updatedAt"
+-      ]
+-    },
+-    "WorkOrder": {
+-      "title": "WorkOrder",
+-      "description": "Official ERP Ordem de Serviço converted from a ServiceRequest without duplication.",
+-      "type": "object",
+-      "properties": {
+-        "osNumber": {
+-          "type": "string",
+-          "minLength": 4,
+-          "maxLength": 40,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "requestId": {
+-          "type": "string",
+-          "minLength": 1,
+-          "maxLength": 128,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "clientUid": {
+-          "type": "string",
+-          "minLength": 1,
+-          "maxLength": 128,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "clientName": {
+-          "type": "string",
+-          "maxLength": 120
+-        },
+-        "equipmentName": {
+-          "type": "string",
+-          "maxLength": 140
+-        },
+-        "brand": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "model": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "diagnosis": {
+-          "type": "string",
+-          "maxLength": 2000
+-        },
+-        "quoteAmountAoa": {
+-          "type": "number"
+-        },
+-        "quoteStatus": {
+-          "type": "string",
+-          "enum": ["Pendente", "Disponibilizado", "Aprovado", "Recusado"]
+-        },
+-        "status": {
+-          "type": "string",
+-          "enum": [
+-            "Pendente de confirmação",
+-            "Confirmado",
+-            "Técnico atribuído",
+-            "Em atendimento",
+-            "Concluído",
+-            "Cancelado"
+-          ]
+-        },
+-        "assignedTechnician": {
+-          "type": "string",
+-          "maxLength": 120
+-        },
+-        "documentNotes": {
+-          "type": "string",
+-          "maxLength": 1000
+-        },
+-        "createdAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        },
+-        "updatedAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": [
+-        "osNumber",
+-        "requestId",
+-        "clientUid",
+-        "clientName",
+-        "equipmentName",
+-        "status",
+-        "quoteStatus",
+-        "createdAt",
+-        "updatedAt"
+-      ]
+-    },
+-    "AuditLog": {
+-      "title": "AuditLog",
+-      "description": "Immutable audit history of ERP state transitions and website request submissions.",
+-      "type": "object",
+-      "properties": {
+-        "entityType": {
+-          "type": "string",
+-          "enum": ["service_request", "work_order", "client", "portfolio", "blog", "settings"]
+-        },
+-        "entityId": {
+-          "type": "string",
+-          "minLength": 1,
+-          "maxLength": 128
+-        },
+-        "action": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 80
+-        },
+-        "actorUid": {
+-          "type": "string",
+-          "minLength": 1,
+-          "maxLength": 128
+-        },
+-        "actorEmail": {
+-          "type": "string",
+-          "maxLength": 200
+-        },
+-        "details": {
+-          "type": "string",
+-          "maxLength": 1000
+-        },
+-        "createdAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": ["entityType", "entityId", "action", "actorUid", "details", "createdAt"]
+-    },
+-    "PortfolioItem": {
+-      "title": "PortfolioItem",
+-      "description": "Approved repair showcase item without personal client PII.",
+-      "type": "object",
+-      "properties": {
+-        "equipmentName": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 140
+-        },
+-        "brand": {
+-          "type": "string",
+-          "maxLength": 80
+-        },
+-        "problemIdentified": {
+-          "type": "string",
+-          "minLength": 5,
+-          "maxLength": 1000
+-        },
+-        "interventionExecuted": {
+-          "type": "string",
+-          "minLength": 5,
+-          "maxLength": 1500
+-        },
+-        "resultSummary": {
+-          "type": "string",
+-          "minLength": 5,
+-          "maxLength": 600
+-        },
+-        "serviceDate": {
+-          "type": "string",
+-          "maxLength": 32
+-        },
+-        "beforeNote": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "afterNote": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "imageUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "published": {
+-          "type": "boolean"
+-        },
+-        "createdAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        },
+-        "updatedAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": [
+-        "equipmentName",
+-        "problemIdentified",
+-        "interventionExecuted",
+-        "resultSummary",
+-        "serviceDate",
+-        "published",
+-        "createdAt",
+-        "updatedAt"
+-      ]
+-    },
+-    "BlogPost": {
+-      "title": "BlogPost",
+-      "description": "Technical article or Ama Tec news post.",
+-      "type": "object",
+-      "properties": {
+-        "slug": {
+-          "type": "string",
+-          "minLength": 3,
+-          "maxLength": 128,
+-          "pattern": "^[a-z0-9_\\-]+$"
+-        },
+-        "title": {
+-          "type": "string",
+-          "minLength": 5,
+-          "maxLength": 180
+-        },
+-        "category": {
+-          "type": "string",
+-          "enum": [
+-            "Dicas de manutenção",
+-            "Cuidados com electrodomésticos",
+-            "Problemas frequentes",
+-            "Tecnologia",
+-            "Informática",
+-            "Equipamentos industriais",
+-            "Segurança eléctrica",
+-            "Inovação",
+-            "Novidades Ama Tec"
+-          ]
+-        },
+-        "excerpt": {
+-          "type": "string",
+-          "minLength": 10,
+-          "maxLength": 400
+-        },
+-        "content": {
+-          "type": "string",
+-          "minLength": 20,
+-          "maxLength": 10000
+-        },
+-        "authorName": {
+-          "type": "string",
+-          "maxLength": 100
+-        },
+-        "imageUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "published": {
+-          "type": "boolean"
+-        },
+-        "createdAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        },
+-        "updatedAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": [
+-        "slug",
+-        "title",
+-        "category",
+-        "excerpt",
+-        "content",
+-        "authorName",
+-        "published",
+-        "createdAt",
+-        "updatedAt"
+-      ]
+-    },
+-    "SiteSettings": {
+-      "title": "SiteSettings",
+-      "description": "Configurable institutional hours, contacts, homepage texts, global banner, and official social links.",
+-      "type": "object",
+-      "properties": {
+-        "businessHoursWeekdays": {
+-          "type": "string",
+-          "maxLength": 100
+-        },
+-        "businessHoursSaturday": {
+-          "type": "string",
+-          "maxLength": 100
+-        },
+-        "businessHoursSunday": {
+-          "type": "string",
+-          "maxLength": 100
+-        },
+-        "whatsappNumber": {
+-          "type": "string",
+-          "maxLength": 40
+-        },
+-        "phoneSecondary": {
+-          "type": "string",
+-          "maxLength": 40
+-        },
+-        "email": {
+-          "type": "string",
+-          "maxLength": 120
+-        },
+-        "address": {
+-          "type": "string",
+-          "maxLength": 200
+-        },
+-        "announcementText": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "heroBadge": {
+-          "type": "string",
+-          "maxLength": 120
+-        },
+-        "heroTitle": {
+-          "type": "string",
+-          "maxLength": 200
+-        },
+-        "heroSubtitle": {
+-          "type": "string",
+-          "maxLength": 350
+-        },
+-        "ctaTitle": {
+-          "type": "string",
+-          "maxLength": 200
+-        },
+-        "ctaSubtitle": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "heroImageUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "aboutImageUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "catDomesticImageUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "catIndustrialImageUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "catElectronicsImageUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "equipmentImagesJson": {
+-          "type": "string",
+-          "maxLength": 16000
+-        },
+-        "logoUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "logoFooterUrl": {
+-          "type": "string",
+-          "maxLength": 400
+-        },
+-        "youtubeUrl": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "facebookUrl": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "instagramUrl": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "tiktokUrl": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "linkedinUrl": {
+-          "type": "string",
+-          "maxLength": 300
+-        },
+-        "updatedAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": ["businessHoursWeekdays", "businessHoursSaturday", "whatsappNumber", "phoneSecondary", "email", "updatedAt"]
+-    },
+-    "VideoGalleryItem": {
+-      "title": "VideoGalleryItem",
+-      "description": "Published YouTube video showcased in the Ama Tec video gallery and connected social channels.",
+-      "type": "object",
+-      "properties": {
+-        "title": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 160
+-        },
+-        "youtubeUrl": {
+-          "type": "string",
+-          "minLength": 10,
+-          "maxLength": 300
+-        },
+-        "youtubeId": {
+-          "type": "string",
+-          "minLength": 6,
+-          "maxLength": 32,
+-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+-        },
+-        "category": {
+-          "type": "string",
+-          "minLength": 2,
+-          "maxLength": 80
+-        },
+-        "socialPlatform": {
+-          "type": "string",
+-          "enum": ["YouTube", "Instagram", "TikTok", "Facebook", "LinkedIn"]
+-        },
+-        "description": {
+-          "type": "string",
+-          "maxLength": 600
+-        },
+-        "publishedDate": {
+-          "type": "string",
+-          "maxLength": 32
+-        },
+-        "published": {
+-          "type": "boolean"
+-        },
+-        "createdAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        },
+-        "updatedAt": {
+-          "type": "string",
+-          "format": "date-time"
+-        }
+-      },
+-      "required": [
+-        "title",
+-        "youtubeUrl",
+-        "youtubeId",
+-        "category",
+-        "socialPlatform",
+-        "publishedDate",
+-        "published",
+-        "createdAt",
+-        "updatedAt"
+-      ]
+-    }
+-  },
+-  "firestore": {
+-    "/admins/{adminId}": {
+-      "schema": { "$ref": "#/entities/AdminUser" },
+-      "description": "Authorized ERP administrators and technicians."
+-    },
+-    "/clients/{clientId}": {
+-      "schema": { "$ref": "#/entities/ClientProfile" },
+-      "description": "Customer profiles keyed by clientId or uid."
+-    },
+-    "/service_requests/{requestId}": {
+-      "schema": { "$ref": "#/entities/ServiceRequest" },
+-      "description": "Service and scheduling requests integrated into the ERP."
+-    },
+-    "/work_orders/{orderId}": {
+-      "schema": { "$ref": "#/entities/WorkOrder" },
+-      "description": "Official ERP Ordens de Serviço linked to requests."
+-    },
+-    "/audit_logs/{logId}": {
+-      "schema": { "$ref": "#/entities/AuditLog" },
+-      "description": "Audit trail of ERP mutations."
+-    },
+-    "/portfolio_items/{itemId}": {
+-      "schema": { "$ref": "#/entities/PortfolioItem" },
+-      "description": "Approved portfolio entries without PII."
+-    },
+-    "/blog_posts/{postId}": {
+-      "schema": { "$ref": "#/entities/BlogPost" },
+-      "description": "Technical articles and Ama Tec announcements."
+-    },
+-    "/video_gallery/{videoId}": {
+-      "schema": { "$ref": "#/entities/VideoGalleryItem" },
+-      "description": "Published YouTube videos connected to Ama Tec social channels."
+-    },
+-    "/site_settings/{settingId}": {
+-      "schema": { "$ref": "#/entities/SiteSettings" },
+-      "description": "Configurable site contact hours and social links."
+-    }
+-  }
+-}
+diff --git a/firestore.rules b/firestore.rules
+index eeb2436..bdff19c 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -27,10 +27,6 @@ service cloud.firestore {
+       return isSignedIn() && request.auth.token.email_verified == true;
+     }
+ 
+-    function isOwner(uid) {
+-      return isVerifiedUser() && uid is string && request.auth.uid == uid;
+-    }
+-
+     function isBootstrappedAdmin() {
+       return isVerifiedUser() && request.auth.token.email == 'amatec.electronica@gmail.com';
+     }
+@@ -56,140 +52,10 @@ service cloud.firestore {
+         data.createdAt is timestamp;
+     }
+ 
+-    function isValidClientProfile(data) {
+-      return data.keys().hasAll(['uid', 'fullName', 'phone', 'email', 'clientType', 'consentAccepted', 'createdAt', 'updatedAt']) &&
+-        data.keys().hasOnly([
+-          'uid', 'fullName', 'phone', 'whatsapp', 'email', 'clientType', 'companyName',
+-          'province', 'municipality', 'neighborhood', 'address', 'consentAccepted', 'createdAt', 'updatedAt'
+-        ]) &&
+-        isValidId(data.uid) &&
+-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+-        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+-        isValidOptionalString(data, 'whatsapp', 32) &&
+-        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+-        data.clientType in ['particular', 'empresa'] &&
+-        isValidOptionalString(data, 'companyName', 150) &&
+-        isValidOptionalString(data, 'province', 80) &&
+-        isValidOptionalString(data, 'municipality', 80) &&
+-        isValidOptionalString(data, 'neighborhood', 100) &&
+-        isValidOptionalString(data, 'address', 300) &&
+-        data.consentAccepted is bool &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    function isValidAttachmentNames(data) {
+-      return !('attachmentNames' in data) || (
+-        data.attachmentNames is list &&
+-        data.attachmentNames.size() <= 5 &&
+-        (data.attachmentNames.size() == 0 || (data.attachmentNames[0] is string && data.attachmentNames[0].size() <= 120))
+-      );
+-    }
+-
+-    function isValidAttachmentUrls(data) {
+-      return !('attachmentUrls' in data) || (
+-        data.attachmentUrls is list &&
+-        data.attachmentUrls.size() <= 5 &&
+-        (data.attachmentUrls.size() == 0 || (data.attachmentUrls[0] is string && data.attachmentUrls[0].size() <= 400))
+-      );
+-    }
+-
+-    function isValidServiceRequest(data) {
+-      return data.keys().hasAll([
+-          'requestCode', 'idempotencyKey', 'source', 'clientUid', 'fullName', 'phone', 'email',
+-          'clientType', 'equipmentSlug', 'equipmentName', 'problemDescription', 'serviceMode',
+-          'preferredDate', 'preferredPeriod', 'status', 'consentAccepted', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.keys().hasOnly([
+-          'requestCode', 'idempotencyKey', 'source', 'clientUid', 'fullName', 'phone', 'whatsapp',
+-          'email', 'clientType', 'companyName', 'equipmentSlug', 'equipmentName', 'equipmentCategory',
+-          'brand', 'model', 'serialNumber', 'problemDescription', 'attachmentNames', 'attachmentUrls', 'serviceMode',
+-          'province', 'municipality', 'neighborhood', 'address', 'preferredDate', 'preferredPeriod',
+-          'notes', 'status', 'proposedDate', 'assignedTechnician', 'linkedWorkOrderCode',
+-          'consentAccepted', 'createdAt', 'updatedAt'
+-        ]) &&
+-        isValidId(data.requestCode) &&
+-        isValidId(data.idempotencyKey) &&
+-        data.source in ['WEBSITE', 'AI_AGENT'] &&
+-        isValidId(data.clientUid) &&
+-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+-        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+-        isValidOptionalString(data, 'whatsapp', 32) &&
+-        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+-        data.clientType in ['particular', 'empresa'] &&
+-        isValidOptionalString(data, 'companyName', 150) &&
+-        data.equipmentSlug is string && data.equipmentSlug.size() >= 2 && data.equipmentSlug.size() <= 100 &&
+-        data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
+-        isValidOptionalString(data, 'equipmentCategory', 100) &&
+-        isValidOptionalString(data, 'brand', 80) &&
+-        isValidOptionalString(data, 'model', 80) &&
+-        isValidOptionalString(data, 'serialNumber', 80) &&
+-        data.problemDescription is string && data.problemDescription.size() >= 5 && data.problemDescription.size() <= 2000 &&
+-        isValidAttachmentNames(data) &&
+-        isValidAttachmentUrls(data) &&
+-        data.serviceMode in ['domicilio', 'oficina', 'empresa'] &&
+-        isValidOptionalString(data, 'province', 80) &&
+-        isValidOptionalString(data, 'municipality', 80) &&
+-        isValidOptionalString(data, 'neighborhood', 100) &&
+-        isValidOptionalString(data, 'address', 300) &&
+-        data.preferredDate is string && data.preferredDate.size() >= 4 && data.preferredDate.size() <= 32 &&
+-        data.preferredPeriod in ['manha', 'tarde', 'flexivel'] &&
+-        isValidOptionalString(data, 'notes', 1000) &&
+-        data.status in [
+-          'Pendente de confirmação',
+-          'Confirmado',
+-          'Reagendamento solicitado',
+-          'Técnico atribuído',
+-          'Em atendimento',
+-          'Concluído',
+-          'Cancelado'
+-        ] &&
+-        isValidOptionalString(data, 'proposedDate', 32) &&
+-        isValidOptionalString(data, 'assignedTechnician', 120) &&
+-        isValidOptionalString(data, 'linkedWorkOrderCode', 40) &&
+-        data.consentAccepted is bool &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+-    function isValidWorkOrder(data) {
+-      return data.keys().hasAll([
+-          'osNumber', 'requestId', 'clientUid', 'clientName', 'equipmentName',
+-          'status', 'quoteStatus', 'createdAt', 'updatedAt'
+-        ]) &&
+-        data.keys().hasOnly([
+-          'osNumber', 'requestId', 'clientUid', 'clientName', 'equipmentName',
+-          'brand', 'model', 'diagnosis', 'quoteAmountAoa', 'quoteStatus',
+-          'status', 'assignedTechnician', 'documentNotes', 'createdAt', 'updatedAt'
+-        ]) &&
+-        isValidId(data.osNumber) &&
+-        isValidId(data.requestId) &&
+-        isValidId(data.clientUid) &&
+-        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+-        data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
+-        isValidOptionalString(data, 'brand', 80) &&
+-        isValidOptionalString(data, 'model', 80) &&
+-        isValidOptionalString(data, 'diagnosis', 2000) &&
+-        (!('quoteAmountAoa' in data) || (data.quoteAmountAoa is number && data.quoteAmountAoa >= 0)) &&
+-        data.quoteStatus in ['Pendente', 'Disponibilizado', 'Aprovado', 'Recusado'] &&
+-        data.status in [
+-          'Pendente de confirmação',
+-          'Confirmado',
+-          'Técnico atribuído',
+-          'Em atendimento',
+-          'Concluído',
+-          'Cancelado'
+-        ] &&
+-        isValidOptionalString(data, 'assignedTechnician', 120) &&
+-        isValidOptionalString(data, 'documentNotes', 1000) &&
+-        data.createdAt is timestamp &&
+-        data.updatedAt is timestamp;
+-    }
+-
+     function isValidAuditLog(data) {
+       return data.keys().hasAll(['entityType', 'entityId', 'action', 'actorUid', 'details', 'createdAt']) &&
+         data.keys().hasOnly(['entityType', 'entityId', 'action', 'actorUid', 'actorEmail', 'details', 'createdAt']) &&
+-        data.entityType in ['service_request', 'work_order', 'client', 'portfolio', 'blog', 'settings'] &&
++        data.entityType in ['portfolio', 'blog', 'settings', 'video'] &&
+         data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+         data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+         isValidId(data.actorUid) &&
+@@ -323,106 +189,10 @@ service cloud.firestore {
+       allow delete: if isValidId(adminId) && isAdmin();
+     }
+ 
+-    // 2. Clients (PII strictly restricted to owner or admin)
+-    match /clients/{clientId} {
+-      allow get: if isValidId(clientId) && (isOwner(existing().uid) || isAdmin());
+-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+-      allow create: if isValidId(clientId) &&
+-        isVerifiedUser() &&
+-        isValidClientProfile(incoming()) &&
+-        (incoming().uid == request.auth.uid || isAdmin()) &&
+-        incoming().consentAccepted == true &&
+-        incoming().createdAt == request.time &&
+-        incoming().updatedAt == request.time;
+-      allow update: if isValidId(clientId) &&
+-        isValidClientProfile(incoming()) &&
+-        incoming().uid == existing().uid &&
+-        incoming().createdAt == existing().createdAt &&
+-        incoming().updatedAt == request.time &&
+-        (
+-          isAdmin() || (
+-            isOwner(existing().uid) &&
+-            incoming().diff(existing()).affectedKeys().hasOnly([
+-              'fullName', 'phone', 'whatsapp', 'companyName',
+-              'province', 'municipality', 'neighborhood', 'address', 'updatedAt'
+-            ])
+-          )
+-        );
+-      allow delete: if isValidId(clientId) && isAdmin();
+-    }
+-
+-    // 3. Service Requests (ERP intake)
+-    match /service_requests/{requestId} {
+-      allow get: if isValidId(requestId) && (isOwner(existing().clientUid) || isAdmin());
+-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.clientUid == request.auth.uid);
+-      allow create: if isValidId(requestId) &&
+-        isVerifiedUser() &&
+-        isValidServiceRequest(incoming()) &&
+-        incoming().consentAccepted == true &&
+-        incoming().createdAt == request.time &&
+-        incoming().updatedAt == request.time &&
+-        (
+-          isAdmin() || (
+-            incoming().clientUid == request.auth.uid &&
+-            incoming().status == 'Pendente de confirmação' &&
+-            !('assignedTechnician' in incoming()) &&
+-            !('linkedWorkOrderCode' in incoming())
+-          )
+-        );
+-      allow update: if isValidId(requestId) &&
+-        isValidServiceRequest(incoming()) &&
+-        incoming().clientUid == existing().clientUid &&
+-        incoming().requestCode == existing().requestCode &&
+-        incoming().idempotencyKey == existing().idempotencyKey &&
+-        incoming().createdAt == existing().createdAt &&
+-        incoming().updatedAt == request.time &&
+-        (
+-          isAdmin() || (
+-            isOwner(existing().clientUid) &&
+-            !(existing().status in ['Concluído', 'Cancelado']) &&
+-            (
+-              (
+-                incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'preferredDate', 'preferredPeriod', 'updatedAt'])
+-              ) || (
+-                incoming().status == 'Cancelado' &&
+-                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+-              )
+-            )
+-          )
+-        );
+-      allow delete: if isValidId(requestId) && isAdmin();
+-    }
+-
+-    // 4. Work Orders (Ordens de Serviço)
+-    match /work_orders/{orderId} {
+-      allow get: if isValidId(orderId) && (isOwner(existing().clientUid) || isAdmin());
+-      allow list: if isAdmin() || (isVerifiedUser() && resource.data.clientUid == request.auth.uid);
+-      allow create: if isValidId(orderId) &&
+-        isAdmin() &&
+-        isValidWorkOrder(incoming()) &&
+-        exists(/databases/$(database)/documents/service_requests/$(incoming().requestId)) &&
+-        incoming().createdAt == request.time &&
+-        incoming().updatedAt == request.time;
+-      allow update: if isValidId(orderId) &&
+-        isValidWorkOrder(incoming()) &&
+-        incoming().osNumber == existing().osNumber &&
+-        incoming().requestId == existing().requestId &&
+-        incoming().clientUid == existing().clientUid &&
+-        incoming().createdAt == existing().createdAt &&
+-        incoming().updatedAt == request.time &&
+-        (
+-          isAdmin() || (
+-            isOwner(existing().clientUid) &&
+-            !(existing().status in ['Concluído', 'Cancelado']) &&
+-            existing().quoteStatus == 'Disponibilizado' &&
+-            incoming().quoteStatus in ['Aprovado', 'Recusado'] &&
+-            incoming().diff(existing()).affectedKeys().hasOnly(['quoteStatus', 'updatedAt'])
+-          )
+-        );
+-      allow delete: if isValidId(orderId) && isAdmin();
+-    }
++    // Pedidos, clientes e Ordens de Serviço NÃO vivem neste Firestore: a fonte oficial é o
++    // Ama Tec 365 (ERP). O site grava pedidos no ERP através do servidor (Admin SDK).
+ 
+-    // 5. Audit Logs (append-only for admins & owner creation trace)
++    // 2. Audit Logs (append-only for admins & owner creation trace)
+     match /audit_logs/{logId} {
+       allow get, list: if isAdmin();
+       allow create: if isValidId(logId) &&
+@@ -433,7 +203,7 @@ service cloud.firestore {
+       allow update, delete: if false;
+     }
+ 
+-    // 6. Portfolio Items (public when published, no PII)
++    // 3. Portfolio Items (public when published, no PII)
+     match /portfolio_items/{itemId} {
+       allow get: if isValidId(itemId) && (existing().published == true || isAdmin());
+       allow list: if isAdmin() || resource.data.published == true;
+@@ -444,7 +214,7 @@ service cloud.firestore {
+       allow delete: if isValidId(itemId) && isAdmin();
+     }
+ 
+-    // 7. Blog Posts (public when published)
++    // 4. Blog Posts (public when published)
+     match /blog_posts/{postId} {
+       allow get: if isValidId(postId) && (existing().published == true || isAdmin());
+       allow list: if isAdmin() || resource.data.published == true;
+@@ -455,7 +225,7 @@ service cloud.firestore {
+       allow delete: if isValidId(postId) && isAdmin();
+     }
+ 
+-    // 8. Site Settings
++    // 5. Site Settings
+     match /site_settings/{settingId} {
+       allow get, list: if true;
+       allow create: if isValidId(settingId) && isAdmin() && isValidSiteSettings(incoming()) &&
+@@ -465,7 +235,7 @@ service cloud.firestore {
+       allow delete: if isValidId(settingId) && isAdmin();
+     }
+ 
+-    // 9. Video Gallery (YouTube links & connected social channels; public when published)
++    // 6. Video Gallery (YouTube links & connected social channels; public when published)
+     match /video_gallery/{videoId} {
+       allow get: if isValidId(videoId) && (existing().published == true || isAdmin());
+       allow list: if isAdmin() || resource.data.published == true;
+diff --git a/firestore.rules.test.ts b/firestore.rules.test.ts
+deleted file mode 100644
+index 3342d06..0000000
+--- a/firestore.rules.test.ts
++++ /dev/null
+@@ -1,271 +0,0 @@
+-import assert from 'node:assert/strict';
+-import fs from 'node:fs';
+-import path from 'node:path';
+-
+-/**
+- * Ama Tec Firestore Security Rules & "Dirty Dozen" Payload Invariant Suite
+- * Mirrors firestore.rules and validates the 12 security invariants defined in security_spec.md.
+- * Run with: npx tsx firestore.rules.test.ts
+- */
+-
+-interface MockAuth {
+-  uid: string;
+-  email: string;
+-  email_verified: boolean;
+-}
+-
+-const VALID_REQUEST_KEYS = new Set([
+-  'requestCode',
+-  'idempotencyKey',
+-  'source',
+-  'clientUid',
+-  'fullName',
+-  'phone',
+-  'whatsapp',
+-  'email',
+-  'clientType',
+-  'companyName',
+-  'equipmentSlug',
+-  'equipmentName',
+-  'equipmentCategory',
+-  'brand',
+-  'model',
+-  'serialNumber',
+-  'problemDescription',
+-  'attachmentNames',
+-  'attachmentUrls',
+-  'serviceMode',
+-  'province',
+-  'municipality',
+-  'neighborhood',
+-  'address',
+-  'preferredDate',
+-  'preferredPeriod',
+-  'notes',
+-  'status',
+-  'proposedDate',
+-  'assignedTechnician',
+-  'linkedWorkOrderCode',
+-  'consentAccepted',
+-  'createdAt',
+-  'updatedAt',
+-]);
+-
+-function isValidId(id: unknown): boolean {
+-  return typeof id === 'string' && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(id);
+-}
+-
+-function isBootstrappedAdmin(auth: MockAuth | null, adminIds: Set<string>): boolean {
+-  if (!auth || !auth.email_verified) return false;
+-  return auth.email === 'amatec.electronica@gmail.com' || adminIds.has(auth.uid);
+-}
+-
+-function canReadClient(auth: MockAuth | null, existingUid: string, adminIds: Set<string>): boolean {
+-  if (!auth || !auth.email_verified) return false;
+-  return auth.uid === existingUid || isBootstrappedAdmin(auth, adminIds);
+-}
+-
+-function canCreateServiceRequest(
+-  auth: MockAuth | null,
+-  requestId: string,
+-  incoming: Record<string, unknown>,
+-  adminIds: Set<string>
+-): boolean {
+-  if (!auth || !auth.email_verified) return false;
+-  if (!isValidId(requestId)) return false;
+-  const keys = Object.keys(incoming);
+-  if (keys.some((k) => !VALID_REQUEST_KEYS.has(k))) return false;
+-  if (typeof incoming.requestCode !== 'string' || !isValidId(incoming.requestCode)) return false;
+-  if (typeof incoming.idempotencyKey !== 'string' || !isValidId(incoming.idempotencyKey)) return false;
+-  if (typeof incoming.fullName !== 'string' || incoming.fullName.length < 2 || incoming.fullName.length > 120) return false;
+-  if (incoming.consentAccepted !== true) return false;
+-
+-  if (isBootstrappedAdmin(auth, adminIds)) return true;
+-  if (incoming.clientUid !== auth.uid) return false;
+-  if (incoming.status !== 'Pendente de confirmação') return false;
+-  if ('assignedTechnician' in incoming || 'linkedWorkOrderCode' in incoming) return false;
+-  return true;
+-}
+-
+-function canUpdateServiceRequest(
+-  auth: MockAuth | null,
+-  existing: Record<string, unknown>,
+-  incoming: Record<string, unknown>,
+-  adminIds: Set<string>
+-): boolean {
+-  if (!auth || !auth.email_verified) return false;
+-  if (incoming.clientUid !== existing.clientUid) return false;
+-  if (incoming.createdAt !== existing.createdAt) return false;
+-  if (isBootstrappedAdmin(auth, adminIds)) return true;
+-  if (auth.uid !== existing.clientUid) return false;
+-  if (existing.status === 'Concluído' || existing.status === 'Cancelado') return false;
+-
+-  const changedKeys = Object.keys(incoming).filter((k) => incoming[k] !== existing[k]);
+-  const clientEditAllowed = new Set(['notes', 'preferredDate', 'preferredPeriod', 'updatedAt']);
+-  const clientCancelAllowed = new Set(['status', 'notes', 'updatedAt']);
+-
+-  return (
+-    changedKeys.every((k) => clientEditAllowed.has(k)) ||
+-    (incoming.status === 'Cancelado' && changedKeys.every((k) => clientCancelAllowed.has(k)))
+-  );
+-}
+-
+-function runSecuritySuite() {
+-  console.log('=== Auditoria de Regras & Dirty Dozen Payloads (Ama Tec) ===');
+-
+-  // A. Static assertions against firestore.rules source
+-  const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
+-  const requiredClauses = [
+-    'allow read, write: if false;',
+-    'function isValidId(id)',
+-    'function isVerifiedUser()',
+-    'function isOwner(uid)',
+-    'function isAdmin()',
+-    "request.auth.token.email == 'amatec.electronica@gmail.com'",
+-    'incoming().createdAt == existing().createdAt',
+-    'incoming().clientUid == existing().clientUid',
+-    'resource.data.published == true',
+-    "incoming().status == 'Pendente de confirmação'",
+-  ];
+-  for (const clause of requiredClauses) {
+-    assert.ok(rulesText.includes(clause), `Cláusula obrigatória ausente em firestore.rules: ${clause}`);
+-  }
+-  console.log(`✓ ${requiredClauses.length} cláusulas estruturais verificadas em firestore.rules`);
+-
+-  const adminIds = new Set(['admin-uid-1']);
+-  const clientA: MockAuth = { uid: 'client-a', email: 'clientea@example.com', email_verified: true };
+-  const clientB: MockAuth = { uid: 'client-b', email: 'clienteb@example.com', email_verified: true };
+-  const unverifiedClient: MockAuth = { uid: 'client-u', email: 'unverified@example.com', email_verified: false };
+-  const adminUser: MockAuth = { uid: 'admin-uid-1', email: 'amatec.electronica@gmail.com', email_verified: true };
+-
+-  const baseValidReq: Record<string, unknown> = {
+-    requestCode: 'AT-2026-100001',
+-    idempotencyKey: 'req_100001',
+-    source: 'WEBSITE',
+-    clientUid: 'client-a',
+-    fullName: 'João Manuel',
+-    phone: '+244930000000',
+-    email: 'clientea@example.com',
+-    clientType: 'particular',
+-    equipmentSlug: 'televisores',
+-    equipmentName: 'Televisores',
+-    problemDescription: 'Não liga após oscilação eléctrica.',
+-    serviceMode: 'oficina',
+-    preferredDate: '2026-12-10',
+-    preferredPeriod: 'manha',
+-    status: 'Pendente de confirmação',
+-    consentAccepted: true,
+-    createdAt: 1700000000,
+-    updatedAt: 1700000000,
+-  };
+-
+-  // Positive baselines
+-  assert.equal(canReadClient(clientA, 'client-a', adminIds), true, 'Owner read must pass');
+-  assert.equal(
+-    canCreateServiceRequest(clientA, 'req_100001', baseValidReq, adminIds),
+-    true,
+-    'Valid client request create must pass'
+-  );
+-  assert.equal(
+-    canUpdateServiceRequest(
+-      clientA,
+-      baseValidReq,
+-      { ...baseValidReq, preferredDate: '2026-12-12', notes: 'Mudança de data', updatedAt: 1700000050 },
+-      adminIds
+-    ),
+-    true,
+-    'Client date/notes reschedule update must pass'
+-  );
+-
+-  // Dirty Dozen assertions (All 12 MUST be DENIED)
+-  // 1. Unauthenticated read on /clients/{clientId}
+-  assert.equal(canReadClient(null, 'client-a', adminIds), false, 'DD-1 violated');
+-
+-  // 2. Authenticated non-owner read/list on another user's client/service_request
+-  assert.equal(canReadClient(clientB, 'client-a', adminIds), false, 'DD-2 violated');
+-
+-  // 3. Shadow field injection
+-  assert.equal(
+-    canCreateServiceRequest(clientA, 'req_100001', { ...baseValidReq, adminOverride: true }, adminIds),
+-    false,
+-    'DD-3 violated'
+-  );
+-
+-  // 4. Bypassing initial 'Pendente de confirmação'
+-  assert.equal(
+-    canCreateServiceRequest(clientA, 'req_100001', { ...baseValidReq, status: 'Concluído' }, adminIds),
+-    false,
+-    'DD-4 violated'
+-  );
+-
+-  // 5. Spoofed clientUid != request.auth.uid
+-  assert.equal(
+-    canCreateServiceRequest(clientB, 'req_100001', { ...baseValidReq, clientUid: 'client-a' }, adminIds),
+-    false,
+-    'DD-5 violated'
+-  );
+-
+-  // 6. Unverified email attempting write
+-  assert.equal(
+-    canCreateServiceRequest(unverifiedClient, 'req_u', { ...baseValidReq, clientUid: 'client-u' }, adminIds),
+-    false,
+-    'DD-6 violated'
+-  );
+-
+-  // 7. Client attempting to update assignedTechnician or force status 'Confirmado'
+-  assert.equal(
+-    canUpdateServiceRequest(
+-      clientA,
+-      baseValidReq,
+-      { ...baseValidReq, status: 'Confirmado', assignedTechnician: 'Fake Tech', updatedAt: 1700000050 },
+-      adminIds
+-    ),
+-    false,
+-    'DD-7 violated'
+-  );
+-
+-  // 8. Client attempting to create or modify work_orders directly (must be admin)
+-  assert.equal(isBootstrappedAdmin(clientA, adminIds), false, 'DD-8 violated');
+-
+-  // 9. Non-admin attempting to elevate or access admin collection
+-  assert.equal(isBootstrappedAdmin(clientB, adminIds), false, 'DD-9 violated');
+-  assert.equal(isBootstrappedAdmin(adminUser, adminIds), true, 'Verified admin check failed');
+-
+-  // 10. Oversized 20KB string into requestId or fullName
+-  const bigStr = 'A'.repeat(20480);
+-  assert.equal(
+-    canCreateServiceRequest(clientA, bigStr, { ...baseValidReq, fullName: bigStr }, adminIds),
+-    false,
+-    'DD-10 violated'
+-  );
+-
+-  // 11. Unauthenticated or non-admin write to site_settings
+-  assert.equal(isBootstrappedAdmin(null, adminIds), false, 'DD-11a violated');
+-  assert.equal(isBootstrappedAdmin(clientA, adminIds), false, 'DD-11b violated');
+-
+-  // 12. Modifying immutable createdAt or clientUid on update
+-  assert.equal(
+-    canUpdateServiceRequest(
+-      clientA,
+-      baseValidReq,
+-      { ...baseValidReq, createdAt: 9999999999, updatedAt: 1700000050 },
+-      adminIds
+-    ),
+-    false,
+-    'DD-12a violated'
+-  );
+-  assert.equal(
+-    canUpdateServiceRequest(
+-      clientA,
+-      baseValidReq,
+-      { ...baseValidReq, clientUid: 'client-b', updatedAt: 1700000050 },
+-      adminIds
+-    ),
+-    false,
+-    'DD-12b violated'
+-  );
+-
+-  console.log('✓ Todos os 12 payloads "Dirty Dozen" rejeitados com sucesso');
+-}
+-
+-runSecuritySuite();
+diff --git a/index.html b/index.html
+index c30e681..8476f13 100644
+--- a/index.html
++++ b/index.html
+@@ -37,7 +37,6 @@
+         "telephone": "+244930372597",
+         "email": "geral@amatec.ao",
+         "taxID": "5001399837",
+-        "foundingDate": "2019",
+         "address": {
+           "@type": "PostalAddress",
+           "streetAddress": "Golf 2, Rua dos Príncipes",
+diff --git a/package.json b/package.json
+index 1deff19..7b21710 100644
+--- a/package.json
++++ b/package.json
+@@ -1,15 +1,17 @@
+ {
+-  "name": "react-example",
++  "name": "ama-tec-site",
+   "private": true,
+   "version": "0.0.0",
+   "type": "module",
+   "scripts": {
+     "dev": "tsx server.ts",
+-    "start": "NODE_ENV=production node server.ts",
++    "start": "NODE_ENV=production tsx server.ts",
+     "build": "vite build",
+     "preview": "vite preview",
+     "clean": "rm -rf dist server.js",
+-    "lint": "tsc --noEmit"
++    "lint": "tsc --noEmit",
++    "test": "tsx scripts/verify-app.ts && tsx scripts/check-rules.ts && tsx scripts/test-units.ts",
++    "typecheck": "tsc --noEmit"
+   },
+   "dependencies": {
+     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+@@ -21,22 +23,26 @@
+     "eslint": "^10.16.0",
+     "express": "^4.21.2",
+     "firebase": "^13.4.0",
++    "firebase-admin": "^14.5.1",
+     "lucide-react": "^0.546.0",
+     "motion": "^12.23.24",
+     "react": "^19.0.1",
+     "react-dom": "^19.0.1",
+     "react-router-dom": "^7.18.7",
++    "tsx": "^4.21.0",
+     "vite": "^8.3.0"
+   },
+   "devDependencies": {
++    "@types/express": "^4.17.21",
+     "@types/node": "^22.14.0",
+     "@types/react": "^19.3.0",
+     "@types/react-dom": "^19.3.0",
+     "autoprefixer": "^10.4.21",
+     "esbuild": "^0.28.0",
+     "tailwindcss": "^4.3.3",
+-    "tsx": "^4.21.0",
+-    "typescript": "^7.0.2",
+-    "@types/express": "^4.17.21"
++    "typescript": "^7.0.2"
++  },
++  "engines": {
++    "node": ">=20"
+   }
+ }
+diff --git a/scripts/check-rules.ts b/scripts/check-rules.ts
+new file mode 100644
+index 0000000..5216a8e
+--- /dev/null
++++ b/scripts/check-rules.ts
+@@ -0,0 +1,35 @@
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import path from 'node:path';
++
++/**
++ * Verificação estática do firestore.rules (corre sem emulador).
++ * Garante que o site não volta a ter base de dados paralela de pedidos/clientes/OS
++ * e que nenhuma regra abre escrita pública.
++ */
++const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
++
++for (const forbidden of ['clients', 'service_requests', 'work_orders']) {
++  assert.ok(
++    !new RegExp(`match\\s+/${forbidden}/`).test(rules),
++    `firestore.rules não deve ter a colecção operacional "${forbidden}" (fonte oficial: ERP)`
++  );
++}
++
++assert.ok(
++  /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;/.test(rules),
++  'Falta a regra global de negação'
++);
++
++const openWrite = rules.split('\n').filter((l) => /allow\s+[^;]*(write|create|update|delete)[^;]*:\s*if\s+true/.test(l));
++assert.equal(openWrite.length, 0, `Escrita pública encontrada: ${openWrite.join(' | ')}`);
++
++const allowedPublicRead = ['site_settings'];
++for (const m of rules.matchAll(/match \/(\w+)\/\{\w+\}\s*\{([\s\S]*?)\n    \}/g)) {
++  const [, name, body] = m;
++  if (/allow (get|list|get, list|read)[^;]*:\s*if\s+true/.test(body)) {
++    assert.ok(allowedPublicRead.includes(name), `Leitura pública não prevista em "${name}"`);
++  }
++}
++
++console.log('✓ firestore.rules: sem colecções operacionais, sem escrita pública');
+diff --git a/scripts/test-units.ts b/scripts/test-units.ts
+new file mode 100644
+index 0000000..3da0f53
+--- /dev/null
++++ b/scripts/test-units.ts
+@@ -0,0 +1,44 @@
++import assert from 'node:assert/strict';
++import { bookingDocId, mapIntakeToBooking } from '../server/erpBridge.ts';
++import { injectPageMeta, resolvePageMeta } from '../server/seoMeta.ts';
++import { SERVICES_CATALOG } from '../src/data/services.ts';
++import { EQUIPMENT_CATALOG } from '../src/data/catalog.ts';
++import type { PendingServerIntake } from '../src/types/erp.ts';
++
++// --- Ponte ERP ---
++assert.equal(bookingDocId('abc'), bookingDocId('abc'), 'ID tem de ser determinístico');
++assert.notEqual(bookingDocId('abc'), bookingDocId('abd'));
++assert.equal(bookingDocId('abc').length, 20);
++
++const sample = {
++  requestCode: 'AT-TEST01', idempotencyKey: 'k1', source: 'WEBSITE', fullName: 'Cliente Teste',
++  phone: '+244930000000', whatsapp: '+244930000000', email: 't@example.com', clientType: 'particular',
++  equipmentSlug: 'televisores', equipmentName: 'Televisores', equipmentCategory: 'Doméstico',
++  brand: 'X', model: 'Y', serialNumber: '', problemDescription: 'Não liga',
++  attachmentNames: [], attachmentUrls: [], serviceMode: 'oficina', province: 'Luanda',
++  municipality: 'Kilamba Kiaxi', neighborhood: 'Golf 2', address: '', preferredDate: '2026-12-10',
++  preferredPeriod: 'manha', notes: '', consentAccepted: true, status: 'Pendente de confirmação',
++  createdAtIso: new Date().toISOString(),
++} as unknown as PendingServerIntake;
++const booking = mapIntakeToBooking(sample);
++assert.equal(booking.status, 'pendente', 'Status inicial no ERP tem de ser "pendente"');
++assert.equal(booking.siteRequestCode, 'AT-TEST01');
++assert.ok(booking.site, 'O pedido completo tem de seguir em "site"');
++
++// --- Meta por rota ---
++for (const s of SERVICES_CATALOG) {
++  const m = resolvePageMeta(`/servicos/${s.slug}`);
++  assert.equal(m.status, 200);
++  assert.equal(m.title, s.seoTitle);
++}
++for (const e of EQUIPMENT_CATALOG) assert.equal(resolvePageMeta(`/equipamentos/${e.slug}`).status, 200);
++assert.equal(resolvePageMeta('/nao-existe').status, 404, 'Rota desconhecida deve devolver 404');
++assert.equal(resolvePageMeta('/galeria').path, '/portfolio');
++
++const html = '<html><head><title>x</title><meta name="description" content="a" /><meta property="og:title" content="a" /><meta property="og:description" content="a" /><meta property="og:url" content="a" /></head><body></body></html>';
++const out = injectPageMeta(html, resolvePageMeta(`/servicos/${SERVICES_CATALOG[0].slug}`), 'https://amatec.ao');
++assert.ok(out.includes(`<title>${SERVICES_CATALOG[0].seoTitle.replace(/&/g, '&amp;')}</title>`));
++assert.ok(out.includes('rel="canonical"') && out.includes('og:image') && out.includes('"@type":"Service"'));
++assert.ok(injectPageMeta(html, resolvePageMeta('/admin'), 'https://amatec.ao').includes('noindex'));
++
++console.log('✓ Ponte ERP e meta por rota: testes unitários OK');
+diff --git a/scripts/verify-app.ts b/scripts/verify-app.ts
+index 45998b4..f8798c2 100644
+--- a/scripts/verify-app.ts
++++ b/scripts/verify-app.ts
+@@ -70,6 +70,7 @@ async function runVerification() {
+     '/blog',
+     '/contactos',
+     '/politica-de-privacidade',
++    '/cookies',
+     '/portal-cliente',
+     '/erp-admin',
+     '/admin',
+diff --git a/security_spec.md b/security_spec.md
+deleted file mode 100644
+index 6bd3508..0000000
+--- a/security_spec.md
++++ /dev/null
+@@ -1,23 +0,0 @@
+-# Ama Tec ERP Security Specification (Phase 0)
+-
+-## 1. Data Invariants
+-1. **Strict Ownership Isolation (PII)**: `clients` and `service_requests` and `work_orders` contain customer PII and operational state. A signed-in user can ONLY read, list, create, or update records where `clientUid == request.auth.uid`, unless `isAdmin()` is true.
+-2. **No Self-Assigned Roles**: No non-admin user can create or modify documents in `/admins/{adminId}` or elevate privileges.
+-3. **Strict Request Initial State**: When a client creates a `service_requests` document, `status` MUST equal `'Pendente de confirmação'`, `source` MUST be `'WEBSITE'` or `'AI_AGENT'`, `consentAccepted` MUST be `true`, and `assignedTechnician` / `linkedWorkOrderCode` must NOT be spoofed.
+-4. **No Duplicate Work Orders**: Only `isAdmin()` can create or mutate `work_orders`, preventing visitors or clients from fabricating OS numbers or approving their own quotes without proper action paths.
+-5. **Immutable Audit & Timestamps**: `createdAt` and `updatedAt` are strictly validated against `request.time` on Firestore writes; `createdAt` and `clientUid` cannot change on update.
+-6. **Zero PII on Public Collections**: `portfolio_items` and `blog_posts` only allow public `get`/`list` when `resource.data.published == true`.
+-
+-## 2. Dirty Dozen Payloads (Verified Denied)
+-1. Unauthenticated read on `/clients/{clientId}` -> DENIED
+-2. Authenticated non-owner read/list on another user's `/service_requests` -> DENIED
+-3. Shadow field injection (`isVerified: true` or `adminOverride: true`) on `/service_requests` create -> DENIED
+-4. Creating a `service_request` with `status: "Concluído"` bypassing initial `"Pendente de confirmação"` -> DENIED
+-5. Creating a `service_request` with spoofed `clientUid` != `request.auth.uid` -> DENIED
+-6. Unverified email (`email_verified == false`) attempting write on `/clients` or `/service_requests` -> DENIED
+-7. Client attempting to update `assignedTechnician` or `status: "Confirmado"` on `/service_requests` -> DENIED
+-8. Client attempting to create or modify `/work_orders/{orderId}` directly -> DENIED
+-9. Non-admin attempting to read `/admins/{adminId}` or register themselves as admin -> DENIED
+-10. Injecting oversized 20KB string into `requestId` or `fullName` -> DENIED
+-11. Unauthenticated or non-admin write to `/site_settings/general` -> DENIED
+-12. Modifying immutable `createdAt` or `clientUid` on update -> DENIED
+diff --git a/server.ts b/server.ts
+index 7c035e9..6ddfea8 100644
+--- a/server.ts
++++ b/server.ts
+@@ -8,6 +8,8 @@ import { GoogleGenAI, Type, type FunctionDeclaration, type Content } from '@goog
+ import { EQUIPMENT_CATALOG } from './src/data/catalog.ts';
+ import { SERVICES_CATALOG } from './src/data/services.ts';
+ import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
++import { isErpConfigured, writeBookingToErp } from './server/erpBridge.ts';
++import { injectPageMeta, resolvePageMeta } from './server/seoMeta.ts';
+ import type {
+   PendingServerIntake,
+   RequestSource,
+@@ -15,34 +17,20 @@ import type {
+ } from './src/types/erp.ts';
+ 
+ const PORT = Number(process.env.PORT) || 3000;
+-const DATA_FILE = path.resolve(process.cwd(), '.erp_runtime_store.json');
+-const UPLOADS_DIR = path.resolve(process.cwd(), '.erp_uploads');
++// DATA_DIR deve apontar para um volume persistente em produção (ex.: /data).
++// Sem isto, métricas, mensagens de contacto e imagens enviadas perdem-se a cada redeploy.
++const DATA_DIR = path.resolve(process.env.DATA_DIR || process.cwd());
++const DATA_FILE = path.join(DATA_DIR, '.erp_runtime_store.json');
++const UPLOADS_DIR = path.join(DATA_DIR, '.erp_uploads');
+ const BUILTIN_IMAGES_DIR = path.resolve(process.cwd(), 'src/assets/images');
+ 
++if (!fs.existsSync(DATA_DIR)) {
++  fs.mkdirSync(DATA_DIR, { recursive: true });
++}
+ if (!fs.existsSync(UPLOADS_DIR)) {
+   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+ }
+ 
+-interface StatusMirrorEntry {
+-  requestCode: string;
+-  phoneHash6?: string;
+-  phoneHash9?: string;
+-  /** @deprecated Legacy field migrated automatically on sync; never written on new updates */
+-  phoneDigits?: string;
+-  equipmentName: string;
+-  serviceMode: 'domicilio' | 'oficina' | 'empresa';
+-  preferredDate: string;
+-  preferredPeriod: 'manha' | 'tarde' | 'flexivel';
+-  proposedDate?: string;
+-  status: string;
+-  assignedTechnician?: string;
+-  linkedWorkOrderCode?: string;
+-  quoteStatus?: string;
+-  quoteAmountAoa?: number;
+-  createdAtIso: string;
+-  updatedAtIso: string;
+-}
+-
+ interface EncryptedBlob {
+   iv: string;
+   tag: string;
+@@ -53,8 +41,16 @@ interface PersistedRuntimeStore extends Partial<RuntimeStore> {
+   encryptedSensitiveData?: EncryptedBlob;
+ }
+ 
++/** `syncedToFirestore` = já gravado em `bookings` do ERP. */
++type QueuedIntake = PendingServerIntake & {
++  syncedToFirestore?: boolean;
++  erpBookingId?: string;
++  erpAttempts?: number;
++  erpLastError?: string;
++};
++
+ interface RuntimeStore {
+-  intakeQueue: (PendingServerIntake & { syncedToFirestore?: boolean })[];
++  intakeQueue: QueuedIntake[];
+   contactMessages: {
+     id: string;
+     name: string;
+@@ -63,7 +59,6 @@ interface RuntimeStore {
+     message: string;
+     createdAtIso: string;
+   }[];
+-  statusMirror: Record<string, StatusMirrorEntry>;
+   publishedBlogSlugs: string[];
+   metrics: {
+     totalPageViews: number;
+@@ -83,25 +78,8 @@ function getEncryptionKey(): Buffer | null {
+   return crypto.createHash('sha256').update(`amatec-aes256:${secret}`).digest();
+ }
+ 
+-function getPhoneHmacSecret(): string {
+-  const secret = (process.env.DATA_ENCRYPTION_KEY || process.env.ERP_WEBHOOK_SECRET || '').trim();
+-  return secret
+-    ? `amatec-phone-hmac:${secret}`
+-    : `amatec-phone-hmac:${firebaseConfig.projectId}:${firebaseConfig.firestoreDatabaseId}`;
+-}
+ 
+-function hashPhoneDigits(digits: string): string {
+-  return crypto.createHmac('sha256', getPhoneHmacSecret()).update(digits).digest('hex');
+-}
+ 
+-function safeTimingEqualHex(a: string, b: string): boolean {
+-  if (!a || !b || a.length !== b.length) return false;
+-  try {
+-    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+-  } catch {
+-    return false;
+-  }
+-}
+ 
+ function encryptSensitiveJson(payload: unknown, key: Buffer): EncryptedBlob {
+   const iv = crypto.randomBytes(12);
+@@ -152,7 +130,6 @@ function loadStore(): RuntimeStore {
+       return {
+         intakeQueue,
+         contactMessages,
+-        statusMirror: parsed.statusMirror && typeof parsed.statusMirror === 'object' ? parsed.statusMirror : {},
+         publishedBlogSlugs: Array.isArray(parsed.publishedBlogSlugs) ? parsed.publishedBlogSlugs : [],
+         metrics: {
+           totalPageViews: parsed.metrics?.totalPageViews || 0,
+@@ -172,7 +149,6 @@ function loadStore(): RuntimeStore {
+   return {
+     intakeQueue: [],
+     contactMessages: [],
+-    statusMirror: {},
+     publishedBlogSlugs: [],
+     metrics: {
+       totalPageViews: 0,
+@@ -199,7 +175,6 @@ function saveStore(currentStore: RuntimeStore): void {
+             },
+             encKey
+           ),
+-          statusMirror: currentStore.statusMirror,
+           publishedBlogSlugs: currentStore.publishedBlogSlugs,
+           metrics: currentStore.metrics,
+         }
+@@ -446,14 +421,6 @@ async function lookupFirebaseUser(
+   }
+ }
+ 
+-async function verifyVerifiedUserBearer(
+-  req: Request,
+-  res: Response
+-): Promise<{ localId: string; email?: string } | null> {
+-  const user = await lookupFirebaseUser(req, res, 'auth-user');
+-  if (!user) return null;
+-  return { localId: user.localId, email: user.email };
+-}
+ 
+ async function verifyAdminBearer(req: Request, res: Response): Promise<boolean> {
+   const ip = req.ip || 'unknown';
+@@ -532,7 +499,7 @@ interface IntakeInput {
+ }
+ 
+ function registerErpIntake(input: IntakeInput): {
+-  record: PendingServerIntake;
++  record: QueuedIntake;
+   deduplicated: boolean;
+ } {
+   const key = sanitizeText(input.idempotencyKey, 128) || crypto.randomUUID();
+@@ -541,7 +508,7 @@ function registerErpIntake(input: IntakeInput): {
+     return { record: existing, deduplicated: true };
+   }
+ 
+-  const record: PendingServerIntake & { syncedToFirestore?: boolean } = {
++  const record: QueuedIntake = {
+     id: `req_${crypto.randomBytes(8).toString('hex')}`,
+     requestCode: generateRequestCode(),
+     idempotencyKey: key,
+@@ -588,20 +555,7 @@ function registerErpIntake(input: IntakeInput): {
+     syncedToFirestore: false,
+   };
+ 
+-  const phoneDigitsClean = digitsOnly(record.phone);
+   store.intakeQueue.unshift(record);
+-  store.statusMirror[record.requestCode.toUpperCase()] = {
+-    requestCode: record.requestCode,
+-    phoneHash6: phoneDigitsClean.length >= 6 ? hashPhoneDigits(phoneDigitsClean.slice(-6)) : undefined,
+-    phoneHash9: phoneDigitsClean.length >= 6 ? hashPhoneDigits(phoneDigitsClean.slice(-9)) : undefined,
+-    equipmentName: record.equipmentName,
+-    serviceMode: record.serviceMode,
+-    preferredDate: record.preferredDate,
+-    preferredPeriod: record.preferredPeriod,
+-    status: record.status,
+-    createdAtIso: record.createdAtIso,
+-    updatedAtIso: record.createdAtIso,
+-  };
+   store.metrics.bookingSubmits += 1;
+   store.metrics.recentSources[record.source] = (store.metrics.recentSources[record.source] || 0) + 1;
+   saveStore(store);
+@@ -610,6 +564,61 @@ function registerErpIntake(input: IntakeInput): {
+   return { record, deduplicated: false };
+ }
+ 
++
++/** Grava o pedido em `bookings` do ERP. Idempotente (ID determinístico por idempotencyKey). */
++async function syncIntakeToErp(rec: QueuedIntake): Promise<boolean> {
++  if (rec.syncedToFirestore) return true;
++  if (!isErpConfigured()) return false;
++  try {
++    const out = await writeBookingToErp(rec);
++    rec.syncedToFirestore = true;
++    rec.erpBookingId = out.id;
++    rec.erpLastError = undefined;
++    saveStore(store);
++    return true;
++  } catch (err) {
++    rec.erpAttempts = (rec.erpAttempts || 0) + 1;
++    rec.erpLastError = (err instanceof Error ? err.message : 'erro desconhecido').slice(0, 200);
++    saveStore(store);
++    console.warn(`Falha ao gravar pedido ${rec.requestCode} no ERP (tentativa ${rec.erpAttempts}): ${rec.erpLastError}`);
++    return false;
++  }
++}
++
++/** Reenvia pedidos que falharam. Corre em segundo plano; nunca duplica (ID determinístico). */
++async function retryPendingErpSync(): Promise<void> {
++  if (!isErpConfigured()) return;
++  const pending = store.intakeQueue.filter((r) => !r.syncedToFirestore && (r.erpAttempts || 0) < 200).slice(0, 20);
++  for (const rec of pending) {
++    await syncIntakeToErp(rec);
++  }
++}
++
++/** Valida o token Cloudflare Turnstile. Sem TURNSTILE_SECRET a verificação fica desligada (só desenvolvimento). */
++async function verifyTurnstile(token: unknown, ip: string): Promise<boolean> {
++  const secret = (process.env.TURNSTILE_SECRET || '').trim();
++  if (!secret) {
++    if (process.env.NODE_ENV === 'production') {
++      console.warn('TURNSTILE_SECRET não definido: formulários sem captcha.');
++    }
++    return true;
++  }
++  const t = typeof token === 'string' ? token.slice(0, 2048) : '';
++  if (!t) return false;
++  try {
++    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
++      body: new URLSearchParams({ secret, response: t, remoteip: ip }),
++      signal: AbortSignal.timeout(5000),
++    });
++    const d = (await r.json()) as { success?: boolean };
++    return d.success === true;
++  } catch {
++    return false;
++  }
++}
++
+ // Gemini AI Client (Server-Side Only)
+ function getGeminiClient(): GoogleGenAI | null {
+   const apiKey = process.env.GEMINI_API_KEY;
+@@ -770,8 +779,8 @@ async function startServer() {
+       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+     }
+     const scriptSrc = isProd
+-      ? "script-src 'self' https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com"
+-      : "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com";
++      ? "script-src 'self' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com"
++      : "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://accounts.google.com";
+     const connectSrc = isProd
+       ? "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com"
+       : "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com";
+@@ -784,7 +793,7 @@ async function startServer() {
+         "font-src 'self' data: https://fonts.gstatic.com",
+         "img-src 'self' data: blob: https:",
+         connectSrc,
+-        "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://www.youtube.com https://www.youtube-nocookie.com",
++        "frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com https://*.firebaseapp.com https://www.youtube.com https://www.youtube-nocookie.com",
+         "object-src 'none'",
+         "base-uri 'self'",
+         "frame-ancestors 'self'",
+@@ -1017,57 +1026,6 @@ async function startServer() {
+     res.json({ ok: true });
+   });
+ 
+-  // Admin status mirror sync (keeps guest tracking up to date with Firestore changes without storing raw phone PII)
+-  app.post('/api/admin/status-sync', async (req: Request, res: Response) => {
+-    if (!(await verifyAdminBearer(req, res))) return;
+-    if (!isPlainObject(req.body)) {
+-      res.status(400).json({ error: 'Payload inválido.' });
+-      return;
+-    }
+-    const body = req.body as Record<string, unknown>;
+-    const requestCode = sanitizeText(body.requestCode, 40).toUpperCase();
+-    if (!requestCode || !/^[A-Z0-9-]{4,40}$/.test(requestCode)) {
+-      res.status(400).json({ error: 'Código do pedido inválido ou em falta.' });
+-      return;
+-    }
+-    const prev = store.statusMirror[requestCode];
+-    const suppliedDigits = sanitizeText(body.phone, 32) ? digitsOnly(String(body.phone)) : '';
+-    const phoneHash6 =
+-      suppliedDigits.length >= 6
+-        ? hashPhoneDigits(suppliedDigits.slice(-6))
+-        : prev?.phoneHash6 || (prev?.phoneDigits && prev.phoneDigits.length >= 6 ? hashPhoneDigits(prev.phoneDigits.slice(-6)) : undefined);
+-    const phoneHash9 =
+-      suppliedDigits.length >= 6
+-        ? hashPhoneDigits(suppliedDigits.slice(-9))
+-        : prev?.phoneHash9 || (prev?.phoneDigits && prev.phoneDigits.length >= 6 ? hashPhoneDigits(prev.phoneDigits.slice(-9)) : undefined);
+-
+-    store.statusMirror[requestCode] = {
+-      requestCode,
+-      phoneHash6,
+-      phoneHash9,
+-      equipmentName: sanitizeText(body.equipmentName, 140) || prev?.equipmentName || 'Equipamento Electrónico',
+-      serviceMode:
+-        body.serviceMode === 'domicilio' || body.serviceMode === 'empresa' || body.serviceMode === 'oficina'
+-          ? body.serviceMode
+-          : (prev?.serviceMode || 'oficina'),
+-      preferredDate: sanitizeText(body.preferredDate, 32) || prev?.preferredDate || '',
+-      preferredPeriod:
+-        body.preferredPeriod === 'manha' || body.preferredPeriod === 'tarde' || body.preferredPeriod === 'flexivel'
+-          ? body.preferredPeriod
+-          : (prev?.preferredPeriod || 'flexivel'),
+-      proposedDate: sanitizeText(body.proposedDate, 32) || prev?.proposedDate,
+-      status: sanitizeText(body.status, 60) || prev?.status || 'Pendente de confirmação',
+-      assignedTechnician: sanitizeText(body.assignedTechnician, 120) || prev?.assignedTechnician,
+-      linkedWorkOrderCode: sanitizeText(body.linkedWorkOrderCode, 40) || prev?.linkedWorkOrderCode,
+-      quoteStatus: sanitizeText(body.quoteStatus, 40) || prev?.quoteStatus,
+-      quoteAmountAoa: typeof body.quoteAmountAoa === 'number' && Number.isFinite(body.quoteAmountAoa) && body.quoteAmountAoa >= 0 ? body.quoteAmountAoa : prev?.quoteAmountAoa,
+-      createdAtIso: prev?.createdAtIso || new Date().toISOString(),
+-      updatedAtIso: new Date().toISOString(),
+-    };
+-    saveStore(store);
+-    res.json({ ok: true });
+-  });
+-
+   // Admin dynamic sitemap sync for published blog articles
+   app.post('/api/admin/seo-sync', async (req: Request, res: Response) => {
+     if (!(await verifyAdminBearer(req, res))) return;
+@@ -1089,11 +1047,19 @@ async function startServer() {
+ 
+   // Health
+   app.get('/api/health', (_req: Request, res: Response) => {
+-    res.json({ ok: true, service: 'amatec-erp-gateway', timestamp: new Date().toISOString() });
++    res.json({
++      ok: true,
++      service: 'amatec-erp-gateway',
++      timestamp: new Date().toISOString(),
++      erpConfigured: isErpConfigured(),
++      erpPending: store.intakeQueue.filter((r) => !r.syncedToFirestore).length,
++      captcha: Boolean((process.env.TURNSTILE_SECRET || '').trim()),
++      persistentDataDir: Boolean(process.env.DATA_DIR),
++    });
+   });
+ 
+   // Submit ERP request from Website form
+-  app.post('/api/erp/requests', (req: Request, res: Response) => {
++  app.post('/api/erp/requests', async (req: Request, res: Response) => {
+     const ip = req.ip || 'unknown';
+     if (!checkRateLimit(ip, 25, 60_000)) {
+       res.status(429).json({ error: 'Demasiados pedidos. Aguarde um minuto antes de tentar novamente.' });
+@@ -1117,6 +1083,11 @@ async function startServer() {
+       }
+     }
+ 
++    if (!(await verifyTurnstile(body.turnstileToken, req.ip || ''))) {
++      res.status(400).json({ error: 'Verificação anti-spam falhou. Recarregue a página e tente novamente.' });
++      return;
++    }
++
+     const fullName = sanitizeText(body.fullName, 120);
+     const phone = sanitizeText(body.phone, 32);
+     const email = sanitizeText(body.email, 200);
+@@ -1185,180 +1156,41 @@ async function startServer() {
+       consentAccepted,
+     });
+ 
+-    res.status(result.deduplicated ? 200 : 201).json({
+-      ok: true,
+-      deduplicated: result.deduplicated,
+-      requestCode: result.record.requestCode,
+-      status: result.record.status,
+-    });
+-  });
+-
+-  // Mark request as synced when authenticated verified client already wrote directly to Firestore
+-  app.post('/api/erp/requests/confirm-client-sync', async (req: Request, res: Response) => {
+-    const verifiedUser = await verifyVerifiedUserBearer(req, res);
+-    if (!verifiedUser) return;
+-    if (!isPlainObject(req.body)) {
+-      res.status(400).json({ error: 'Payload inválido.' });
+-      return;
+-    }
+-    const body = req.body as { idempotencyKey?: string; requestCode?: string };
+-    const key = sanitizeText(body.idempotencyKey, 128);
+-    const code = sanitizeText(body.requestCode, 40).toUpperCase();
+-    if (!key || !code) {
+-      res.status(400).json({ error: 'Chave ou código em falta.' });
+-      return;
+-    }
+-    const target = store.intakeQueue.find(
+-      (r) => r.idempotencyKey === key && r.requestCode.toUpperCase() === code
+-    );
+-    if (!target) {
+-      res.status(404).json({ error: 'Registo não encontrado.' });
+-      return;
+-    }
+-    if (
+-      verifiedUser.email &&
+-      target.email &&
+-      target.email.toLowerCase() !== verifiedUser.email.toLowerCase()
+-    ) {
+-      res.status(403).json({ error: 'Não autorizado a confirmar este registo.' });
+-      return;
+-    }
+-    target.syncedToFirestore = true;
+-    saveStore(store);
+-    res.json({ ok: true });
+-  });
+-
+-  // Guest status lookup by unique requestCode + phone (without exposing private PII)
+-  app.post('/api/erp/track', (req: Request, res: Response) => {
+-    setNoStoreHeaders(res);
+-    const ip = req.ip || 'unknown';
+-    const trackLockKey = `track-fail:${ip}`;
+-    const lockSec = isAuthLockedOut(trackLockKey);
+-    if (lockSec > 0) {
+-      res.setHeader('Retry-After', String(lockSec));
+-      res.status(429).json({ error: 'Demasiadas tentativas sem sucesso. Aguarde alguns minutos.' });
+-      return;
+-    }
+-    if (!checkRateLimit(`track:${ip}`, 15, 60_000)) {
+-      res.status(429).json({ error: 'Demasiadas consultas. Aguarde um minuto.' });
+-      return;
+-    }
+-    if (!isPlainObject(req.body)) {
+-      res.status(400).json({ error: 'Consulta inválida.' });
+-      return;
+-    }
+-    const body = req.body as { requestCode?: string; phone?: string };
+-    const code = sanitizeText(body.requestCode, 40).toUpperCase();
+-    const phoneInputDigits = digitsOnly(sanitizeText(body.phone, 32));
+-    if (!code || !/^[A-Z0-9-]{4,40}$/.test(code) || phoneInputDigits.length < 6) {
+-      res.status(400).json({ error: 'Indique o código do pedido e pelo menos 6 dígitos do telefone.' });
+-      return;
+-    }
+-
+-    const inputHash6 = hashPhoneDigits(phoneInputDigits.slice(-6));
+-    const inputHash9 = hashPhoneDigits(phoneInputDigits.slice(-9));
+-
+-    const mirror = store.statusMirror[code];
+-    const fallbackIntake = !mirror
+-      ? store.intakeQueue.find((r) => r.requestCode.toUpperCase() === code)
+-      : undefined;
+-
+-    if (!mirror && !fallbackIntake) {
+-      recordAuthFailure(trackLockKey, 6, 3 * 60_000);
+-      res.status(404).json({ error: 'Pedido não encontrado. Confirme o código AT-XXXX.' });
++    if (process.env.NODE_ENV === 'production' && !isErpConfigured()) {
++      // Falha fechada: em produção, sem ligação ao ERP o pedido não pode ser dado como registado.
++      console.error('ERP_FIREBASE_* em falta: pedido recusado para não perder o lead.');
++      res.status(503).json({
++        error:
++          'O registo online está temporariamente indisponível. Contacte-nos pelo WhatsApp para agendar a sua assistência.',
++        requestCode: result.record.requestCode,
++      });
+       return;
+     }
+ 
+-    let matches = false;
+-    if (mirror) {
+-      if (mirror.phoneHash6 && safeTimingEqualHex(mirror.phoneHash6, inputHash6)) {
+-        matches = true;
+-      } else if (mirror.phoneHash9 && safeTimingEqualHex(mirror.phoneHash9, inputHash9)) {
+-        matches = true;
+-      } else if (mirror.phoneDigits) {
+-        const storedDigits = mirror.phoneDigits;
+-        const storedHash6 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-6)) : '';
+-        const storedHash9 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-9)) : '';
+-        matches =
+-          safeTimingEqualHex(storedHash6, inputHash6) ||
+-          safeTimingEqualHex(storedHash9, inputHash9);
++    if (isErpConfigured() && !result.record.syncedToFirestore) {
++      const synced = await syncIntakeToErp(result.record);
++      if (!synced) {
++        // Não confirmamos sucesso ao cliente se o ERP não recebeu o pedido. O reenvio com a
++        // mesma idempotencyKey (ou o retry em segundo plano) grava sem duplicar.
++        res.status(503).json({
++          error:
++            'Não foi possível registar o pedido neste momento. Tente novamente dentro de instantes ou contacte-nos pelo WhatsApp.',
++          queued: true,
++          requestCode: result.record.requestCode,
++        });
++        return;
+       }
+-    } else if (fallbackIntake) {
+-      const storedDigits = digitsOnly(fallbackIntake.phone);
+-      const storedHash6 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-6)) : '';
+-      const storedHash9 = storedDigits.length >= 6 ? hashPhoneDigits(storedDigits.slice(-9)) : '';
+-      matches =
+-        safeTimingEqualHex(storedHash6, inputHash6) ||
+-        safeTimingEqualHex(storedHash9, inputHash9);
+     }
+ 
+-    if (!matches) {
+-      recordAuthFailure(trackLockKey, 6, 3 * 60_000);
+-      res.status(404).json({ error: 'Código e telefone não correspondem a um pedido registado.' });
+-      return;
+-    }
+-
+-    clearAuthFailures(trackLockKey);
+-
+-    if (mirror) {
+-      res.json({
+-        ok: true,
+-        tracking: {
+-          requestCode: mirror.requestCode,
+-          equipmentName: mirror.equipmentName,
+-          serviceMode: mirror.serviceMode,
+-          preferredDate: mirror.preferredDate,
+-          preferredPeriod: mirror.preferredPeriod,
+-          proposedDate: mirror.proposedDate,
+-          status: mirror.status,
+-          assignedTechnician: mirror.assignedTechnician,
+-          linkedWorkOrderCode: mirror.linkedWorkOrderCode,
+-          quoteStatus: mirror.quoteStatus,
+-          quoteAmountAoa: mirror.quoteAmountAoa,
+-          updatedAtIso: mirror.updatedAtIso,
+-        },
+-      });
+-      return;
+-    }
+-
+-    res.json({
++    res.status(result.deduplicated ? 200 : 201).json({
+       ok: true,
+-      tracking: {
+-        requestCode: fallbackIntake!.requestCode,
+-        equipmentName: fallbackIntake!.equipmentName,
+-        serviceMode: fallbackIntake!.serviceMode,
+-        preferredDate: fallbackIntake!.preferredDate,
+-        preferredPeriod: fallbackIntake!.preferredPeriod,
+-        status: fallbackIntake!.status,
+-        updatedAtIso: fallbackIntake!.createdAtIso,
+-      },
++      erpSynced: result.record.syncedToFirestore === true,
++      deduplicated: result.deduplicated,
++      requestCode: result.record.requestCode,
++      status: result.record.status,
+     });
+   });
+ 
+-  // Get server intake queue (for Admin ERP synchronization into Firestore)
+-  app.get('/api/erp/intake', async (req: Request, res: Response) => {
+-    if (!(await verifyAdminBearer(req, res))) return;
+-    const pending = store.intakeQueue.filter((item) => !item.syncedToFirestore);
+-    res.json({ ok: true, pending, totalQueue: store.intakeQueue.length });
+-  });
+-
+-  app.post('/api/erp/intake/:id/mark-synced', async (req: Request, res: Response) => {
+-    if (!(await verifyAdminBearer(req, res))) return;
+-    const id = sanitizeText(req.params.id, 64);
+-    if (!/^req_[a-z0-9]+$/i.test(id)) {
+-      res.status(400).json({ error: 'Identificador inválido.' });
+-      return;
+-    }
+-    const target = store.intakeQueue.find((r) => r.id === id);
+-    if (!target) {
+-      res.status(404).json({ error: 'Registo não encontrado.' });
+-      return;
+-    }
+-    target.syncedToFirestore = true;
+-    saveStore(store);
+-    res.json({ ok: true });
+-  });
+-
+   // Contact form endpoints
+   app.get('/api/contact', async (req: Request, res: Response) => {
+     if (!(await verifyAdminBearer(req, res))) return;
+@@ -1382,7 +1214,7 @@ async function startServer() {
+     res.json({ ok: true });
+   });
+ 
+-  app.post('/api/contact', (req: Request, res: Response) => {
++  app.post('/api/contact', async (req: Request, res: Response) => {
+     const ip = req.ip || 'unknown';
+     if (!checkRateLimit(ip, 20, 60_000)) {
+       res.status(429).json({ error: 'Demasiados envios. Aguarde um momento.' });
+@@ -1404,6 +1236,10 @@ async function startServer() {
+         return;
+       }
+     }
++    if (!(await verifyTurnstile(body.turnstileToken, req.ip || ''))) {
++      res.status(400).json({ error: 'Verificação anti-spam falhou. Recarregue a página e tente novamente.' });
++      return;
++    }
+     const name = sanitizeText(body.name, 120);
+     const contact = sanitizeText(body.contact, 120);
+     const subject = sanitizeText(body.subject, 160);
+@@ -1547,7 +1383,7 @@ async function startServer() {
+       const rawCurrentPath = sanitizeText(body.currentPath, 120);
+       const safeCurrentPath = rawCurrentPath.startsWith('/') ? rawCurrentPath.split('?')[0] : '/';
+ 
+-      const systemInstruction = `És o Assistente Técnico e Comercial IA oficial da AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), localizada em Golf 2, Rua dos Príncipes, Luanda, Angola (WhatsApp +244 930 372 597, email geral@amatec.ao, desde 2019, NIF 5001399837).
++      const systemInstruction = `És o Assistente Técnico e Comercial IA oficial da AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), localizada em Golf 2, Rua dos Príncipes, Luanda, Angola (WhatsApp +244 930 372 597, email geral@amatec.ao, NIF 5001399837).
+ Responde sempre em Português de Angola claro, educado, técnico e objectivo.
+ As tuas 3 funções principais são:
+ 1. Analisar o problema relatado pelo visitante, pesquisar o equipamento/serviço no catálogo oficial usando 'searchEquipmentCatalog' e orientar sobre segurança eléctrica e se o atendimento é ao domicílio, oficina ou empresa.
+@@ -1612,8 +1448,29 @@ Página actual do visitante: ${safeCurrentPath}`;
+                   },
+                 },
+               });
++            } else if (
++              String(args.fullName || '').trim().length < 2 ||
++              digitsOnly(String(args.phone || '')).length < 6 ||
++              !EMAIL_REGEX.test(String(args.email || '').trim()) ||
++              String(args.problemDescription || '').trim().length < 5
++            ) {
++              toolParts.push({
++                functionResponse: {
++                  id: call.id,
++                  name: 'elevateRequestToErp',
++                  response: {
++                    ok: false,
++                    error: 'Dados incompletos: peça ao cliente nome completo, telefone, email válido e descrição da avaria.',
++                  },
++                },
++              });
+             } else {
++              const aiKey = crypto
++                .createHash('sha1')
++                .update(`${digitsOnly(String(args.phone || ''))}|${String(args.equipmentName || '')}|${String(args.preferredDate || '')}`)
++                .digest('hex');
+               const intake = registerErpIntake({
++                idempotencyKey: `ai_${aiKey}`,
+                 source: 'AI_AGENT',
+                 fullName: String(args.fullName || ''),
+                 phone: String(args.phone || ''),
+@@ -1635,8 +1492,22 @@ Página actual do visitante: ${safeCurrentPath}`;
+                 preferredPeriod: (args.preferredPeriod as 'manha' | 'tarde' | 'flexivel') || 'flexivel',
+                 consentAccepted: true,
+               });
++              const aiSynced = isErpConfigured() ? await syncIntakeToErp(intake.record) : true;
++              if (!aiSynced) {
++                toolParts.push({
++                  functionResponse: {
++                    id: call.id,
++                    name: 'elevateRequestToErp',
++                    response: {
++                      ok: false,
++                      error: 'O pedido não pôde ser registado agora. Peça ao cliente para contactar a Ama Tec pelo WhatsApp.',
++                    },
++                  },
++                });
++                continue;
++              }
+               createdRequests.push(intake.record);
+-              suggestedLinks.push({ label: 'Portal do Cliente', url: '/portal-cliente' });
++              suggestedLinks.push({ label: 'Acompanhar assistência', url: '/portal-cliente' });
+               toolParts.push({
+                 functionResponse: {
+                   id: call.id,
+@@ -1714,6 +1585,7 @@ Página actual do visitante: ${safeCurrentPath}`;
+         'Allow: /',
+         'Disallow: /erp-admin',
+         'Disallow: /admin',
++        'Disallow: /login',
+         'Disallow: /login-admin',
+         'Disallow: /api/',
+         `Sitemap: ${base}/sitemap.xml`,
+@@ -1731,11 +1603,11 @@ Página actual do visitante: ${safeCurrentPath}`;
+       '/agendamento',
+       '/como-funciona',
+       '/portfolio',
+-      '/galeria',
+       '/resultados',
+       '/blog',
+       '/contactos',
+       '/politica-de-privacidade',
++      '/cookies',
+       '/portal-cliente',
+     ];
+     const blogRoutes = store.publishedBlogSlugs
+@@ -1769,12 +1641,25 @@ Página actual do visitante: ${safeCurrentPath}`;
+     app.use(vite.middlewares);
+   } else {
+     const distDir = path.resolve(process.cwd(), 'dist');
+-    app.use(express.static(distDir));
+-    app.get('*', (_req: Request, res: Response) => {
+-      res.sendFile(path.join(distDir, 'index.html'));
++    app.use(express.static(distDir, { index: false, maxAge: '1h' }));
++    const indexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
++    // SPA com meta tags por rota no HTML inicial (WhatsApp/Facebook/Google sem JavaScript)
++    app.get('*', (req: Request, res: Response) => {
++      const meta = resolvePageMeta(req.path);
++      res
++        .status(meta.status)
++        .type('html')
++        .send(injectPageMeta(indexHtml, meta, getCanonicalBase()));
+     });
+   }
+ 
++  if (isErpConfigured()) {
++    void retryPendingErpSync();
++    setInterval(() => void retryPendingErpSync(), 60_000).unref();
++  } else {
++    console.warn('ERP não configurado (ERP_FIREBASE_*): pedidos ficam só na fila local deste servidor.');
++  }
++
+   app.listen(PORT, '0.0.0.0', () => {
+     console.log(`Ama Tec server listening on http://0.0.0.0:${PORT}`);
+   });
+diff --git a/server/erpBridge.ts b/server/erpBridge.ts
+new file mode 100644
+index 0000000..ad06e13
+--- /dev/null
++++ b/server/erpBridge.ts
+@@ -0,0 +1,111 @@
++import crypto from 'crypto';
++import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
++import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
++import type { PendingServerIntake } from '../src/types/erp.ts';
++
++/**
++ * Ponte site → Ama Tec 365 (ERP).
++ * Grava cada pedido do site na colecção `bookings` do Firestore do ERP, com
++ * status inicial "pendente". O ERP é a fonte oficial dos dados: o site não
++ * mantém base de dados paralela de pedidos, clientes ou OS.
++ *
++ * Variáveis (apenas no servidor / Secrets do host):
++ *   ERP_FIREBASE_PROJECT_ID, ERP_FIREBASE_CLIENT_EMAIL,
++ *   ERP_FIREBASE_PRIVATE_KEY_B64 (chave PEM em Base64) ou ERP_FIREBASE_PRIVATE_KEY,
++ *   ERP_FIRESTORE_DATABASE_ID, ERP_BOOKINGS_COLLECTION (por defeito "bookings").
++ */
++
++const APP_NAME = 'amatec-erp-bridge';
++
++function readPrivateKey(): string {
++  const b64 = (process.env.ERP_FIREBASE_PRIVATE_KEY_B64 || '').trim();
++  if (b64) return Buffer.from(b64, 'base64').toString('utf8').trim();
++  return (process.env.ERP_FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
++}
++
++export function isErpConfigured(): boolean {
++  return Boolean(
++    (process.env.ERP_FIREBASE_PROJECT_ID || '').trim() &&
++      (process.env.ERP_FIREBASE_CLIENT_EMAIL || '').trim() &&
++      readPrivateKey().includes('BEGIN PRIVATE KEY')
++  );
++}
++
++let cachedDb: Firestore | null = null;
++
++function getErpDb(): Firestore {
++  if (cachedDb) return cachedDb;
++  const existing = getApps().find((a) => a.name === APP_NAME);
++  const app: App =
++    existing ||
++    initializeApp(
++      {
++        credential: cert({
++          projectId: process.env.ERP_FIREBASE_PROJECT_ID!.trim(),
++          clientEmail: process.env.ERP_FIREBASE_CLIENT_EMAIL!.trim(),
++          privateKey: readPrivateKey(),
++        }),
++      },
++      APP_NAME
++    );
++  const dbId = (process.env.ERP_FIRESTORE_DATABASE_ID || '').trim();
++  cachedDb = dbId && dbId !== '(default)' ? getFirestore(app, dbId) : getFirestore(app);
++  return cachedDb;
++}
++
++/** ID determinístico: a mesma idempotencyKey nunca cria dois bookings. */
++export function bookingDocId(idempotencyKey: string): string {
++  return crypto.createHash('sha1').update(`amatec-site:${idempotencyKey}`).digest('hex').slice(0, 20);
++}
++
++/**
++ * ÚNICO ponto de mapeamento site → schema de `bookings` do ERP.
++ * Se o schema do ERP usar outros nomes de campo, ajustar apenas aqui.
++ * O pedido completo vai também em `site` para não perder nenhum dado.
++ */
++export function mapIntakeToBooking(r: PendingServerIntake): Record<string, unknown> {
++  return {
++    status: 'pendente',
++    source: r.source === 'AI_AGENT' ? 'site-ia' : 'site',
++    siteRequestCode: r.requestCode,
++    idempotencyKey: r.idempotencyKey,
++    clientName: r.fullName,
++    clientPhone: r.phone,
++    clientWhatsapp: r.whatsapp,
++    clientEmail: r.email,
++    clientType: r.clientType,
++    companyName: r.companyName || '',
++    service: r.equipmentName,
++    equipmentCategory: r.equipmentCategory,
++    brand: r.brand,
++    model: r.model,
++    serialNumber: r.serialNumber,
++    description: r.problemDescription,
++    serviceMode: r.serviceMode,
++    address: [r.province, r.municipality, r.neighborhood, r.address].filter(Boolean).join(', '),
++    date: r.preferredDate,
++    period: r.preferredPeriod,
++    notes: r.notes || '',
++    attachmentUrls: r.attachmentUrls,
++    consentAccepted: r.consentAccepted === true,
++    site: r,
++    createdAt: FieldValue.serverTimestamp(),
++    createdAtIso: r.createdAtIso,
++  };
++}
++
++export async function writeBookingToErp(
++  r: PendingServerIntake
++): Promise<{ id: string; created: boolean }> {
++  const db = getErpDb();
++  const collectionName = (process.env.ERP_BOOKINGS_COLLECTION || 'bookings').trim();
++  const id = bookingDocId(r.idempotencyKey);
++  try {
++    await db.collection(collectionName).doc(id).create(mapIntakeToBooking(r));
++    return { id, created: true };
++  } catch (err) {
++    const code = (err as { code?: number | string }).code;
++    if (code === 6 || code === 'already-exists') return { id, created: false };
++    throw err;
++  }
++}
+diff --git a/server/seoMeta.ts b/server/seoMeta.ts
+new file mode 100644
+index 0000000..8124ee5
+--- /dev/null
++++ b/server/seoMeta.ts
+@@ -0,0 +1,101 @@
++import { EQUIPMENT_CATALOG } from '../src/data/catalog.ts';
++import { SERVICES_CATALOG } from '../src/data/services.ts';
++
++export interface PageMeta {
++  title: string;
++  description: string;
++  path: string;
++  status: 200 | 404;
++  jsonLd?: Record<string, unknown>;
++}
++
++const STATIC: Record<string, { title: string; description: string }> = {
++  '/': {
++    title: 'Ama Tec — Assistência Técnica de Equipamentos Eletrónicos em Luanda',
++    description:
++      'Assistência técnica de equipamentos eletrónicos, eletrodomésticos, informática e industriais em Luanda. Peça o seu agendamento online.',
++  },
++  '/sobre-nos': { title: 'Sobre a Ama Tec | Assistência Técnica em Luanda', description: 'Conheça a Ama Tec, a sua assistência técnica de equipamentos eletrónicos em Luanda.' },
++  '/servicos': { title: 'Serviços de Assistência Técnica | Ama Tec', description: 'Reparação de eletrodomésticos, equipamentos industriais, eletrónica e informática em Luanda.' },
++  '/equipamentos': { title: 'Equipamentos que Reparamos | Ama Tec', description: 'Catálogo de equipamentos reparados pela Ama Tec em Luanda.' },
++  '/agendamento': { title: 'Agendar Assistência Técnica | Ama Tec', description: 'Peça o seu agendamento de assistência técnica online. Resposta rápida da equipa Ama Tec.' },
++  '/como-funciona': { title: 'Como Funciona | Ama Tec', description: 'Veja como funciona o atendimento da Ama Tec: pedido, diagnóstico, orçamento e reparação.' },
++  '/portfolio': { title: 'Portfólio e Galeria | Ama Tec', description: 'Trabalhos e equipamentos reparados pela equipa Ama Tec.' },
++  '/resultados': { title: 'Resultados | Ama Tec', description: 'Resultados e indicadores da Ama Tec.' },
++  '/blog': { title: 'Blog | Ama Tec', description: 'Dicas de manutenção e novidades da Ama Tec.' },
++  '/contactos': { title: 'Contactos | Ama Tec', description: 'Contacte a Ama Tec em Luanda por telefone, WhatsApp ou email.' },
++  '/politica-de-privacidade': { title: 'Política de Privacidade | Ama Tec', description: 'Como a Ama Tec trata os seus dados pessoais.' },
++  '/cookies': { title: 'Política de Cookies | Ama Tec', description: 'Como o site da Ama Tec utiliza armazenamento local e cookies.' },
++  '/portal-cliente': { title: 'Acompanhar Assistência | Ama Tec', description: 'Acompanhe o estado do seu pedido de assistência técnica no Portal do Cliente da Ama Tec.' },
++};
++
++const NO_INDEX_PREFIXES = ['/admin', '/erp-admin', '/login'];
++
++export function resolvePageMeta(rawPath: string): PageMeta {
++  const p = (rawPath.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/').toLowerCase();
++
++  if (STATIC[p]) return { ...STATIC[p], path: p, status: 200 };
++
++  const svc = p.match(/^\/servicos\/([a-z0-9-]+)$/);
++  if (svc) {
++    const s = SERVICES_CATALOG.find((x) => x.slug === svc[1]);
++    if (s) {
++      return {
++        title: s.seoTitle,
++        description: s.seoDescription,
++        path: p,
++        status: 200,
++        jsonLd: {
++          '@context': 'https://schema.org',
++          '@type': 'Service',
++          name: s.title,
++          description: s.seoDescription,
++          areaServed: { '@type': 'City', name: 'Luanda' },
++          provider: { '@type': 'LocalBusiness', name: 'Ama Tec' },
++        },
++      };
++    }
++  }
++  const eq = p.match(/^\/equipamentos\/([a-z0-9-]+)$/);
++  if (eq) {
++    const e = EQUIPMENT_CATALOG.find((x) => x.slug === eq[1]);
++    if (e) return { title: e.seoTitle, description: e.seoDescription, path: p, status: 200 };
++  }
++  if (p === '/galeria') return { ...STATIC['/portfolio'], path: '/portfolio', status: 200 };
++  if (/^\/blog\/[a-z0-9_-]{3,128}$/.test(p)) {
++    return { title: 'Blog | Ama Tec', description: STATIC['/blog'].description, path: p, status: 200 };
++  }
++  if (NO_INDEX_PREFIXES.some((x) => p === x || p.startsWith(`${x}/`))) {
++    return { title: 'Administração | Ama Tec', description: 'Área reservada.', path: p, status: 200 };
++  }
++  return { title: 'Página não encontrada | Ama Tec', description: 'A página que procura não existe.', path: p, status: 404 };
++}
++
++const esc = (s: string) =>
++  s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
++
++/** Injeta title/description/canonical/OG no HTML antes de o enviar (para crawlers sem JavaScript). */
++export function injectPageMeta(html: string, meta: PageMeta, baseUrl: string): string {
++  const url = `${baseUrl}${meta.path === '/' ? '' : meta.path}`;
++  const image = `${baseUrl}/og-default.jpg`;
++  const noindex = meta.status === 404 || NO_INDEX_PREFIXES.some((x) => meta.path.startsWith(x));
++  let out = html;
++  out = out.replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(meta.title)}</title>`);
++  out = out.replace(/(<meta\s+name="description"\s+content=")[^"]*(")/, `$1${esc(meta.description)}$2`);
++  out = out.replace(/(<meta\s+property="og:title"\s+content=")[^"]*(")/, `$1${esc(meta.title)}$2`);
++  out = out.replace(/(<meta\s+property="og:description"\s+content=")[^"]*(")/, `$1${esc(meta.description)}$2`);
++  out = out.replace(/(<meta\s+property="og:url"\s+content=")[^"]*(")/, `$1${esc(url)}$2`);
++  const extra = [
++    `<link rel="canonical" href="${esc(url)}" />`,
++    `<meta property="og:image" content="${esc(image)}" />`,
++    `<meta property="og:site_name" content="Ama Tec" />`,
++    `<meta property="og:locale" content="pt_AO" />`,
++    `<meta name="twitter:title" content="${esc(meta.title)}" />`,
++    `<meta name="twitter:image" con
