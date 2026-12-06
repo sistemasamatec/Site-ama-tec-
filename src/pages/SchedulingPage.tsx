@@ -15,6 +15,8 @@ import { EQUIPMENT_CATALOG, findEquipmentBySlug } from '../data/catalog';
 import { findServiceBySlug } from '../data/services';
 import { ANGOLA_PROVINCES, LUANDA_MUNICIPALITIES } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
+import { ActionSaveButton } from '../components/ActionFeedback';
 import { safeExternalHref } from '../lib/mediaHelpers';
 import type { ClientType, PreferredPeriod, ServiceMode } from '../types/erp';
 
@@ -35,6 +37,7 @@ export function SchedulingPage() {
   const preselectedService = findServiceBySlug(serviceParam);
 
   const { settings } = useAppContext();
+  const { showToast } = useToast();
   const portalUrl =
     safeExternalHref((import.meta.env.VITE_ERP_PORTAL_URL || '').trim()) ||
     DEFAULT_ERP_PORTAL_URL;
@@ -177,23 +180,33 @@ export function SchedulingPage() {
       selectedEquipmentObj?.name || customEquipmentName.trim();
 
     if (!fullName.trim() || !phone.trim() || !email.trim()) {
-      setErrorMsg('Preencha o nome completo, telefone e endereço de email.');
+      const msg = 'Preencha o nome completo, telefone e endereço de email.';
+      setErrorMsg(msg);
+      showToast({ variant: 'error', title: 'Campos em falta', description: msg });
       return;
     }
     if (!resolvedEquipmentName) {
-      setErrorMsg('Seleccione um equipamento do catálogo ou indique o nome do equipamento.');
+      const msg = 'Seleccione um equipamento do catálogo ou indique o nome do equipamento.';
+      setErrorMsg(msg);
+      showToast({ variant: 'error', title: 'Equipamento em falta', description: msg });
       return;
     }
     if (clientType === 'empresa' && !companyName.trim()) {
-      setErrorMsg('Indique o nome da empresa para atendimento empresarial.');
+      const msg = 'Indique o nome da empresa para atendimento empresarial.';
+      setErrorMsg(msg);
+      showToast({ variant: 'error', title: 'Empresa em falta', description: msg });
       return;
     }
     if (problemDescription.trim().length < 5) {
-      setErrorMsg('Descreva a avaria ou o serviço pretendido com pelo menos 5 caracteres.');
+      const msg = 'Descreva a avaria ou o serviço pretendido com pelo menos 5 caracteres.';
+      setErrorMsg(msg);
+      showToast({ variant: 'error', title: 'Descrição insuficiente', description: msg });
       return;
     }
     if (!consentAccepted) {
-      setErrorMsg('É necessário aceitar a Política de Privacidade para registar o pedido.');
+      const msg = 'É necessário aceitar a Política de Privacidade para registar o pedido.';
+      setErrorMsg(msg);
+      showToast({ variant: 'error', title: 'Consentimento obrigatório', description: msg });
       return;
     }
 
@@ -248,10 +261,15 @@ export function SchedulingPage() {
         status: apiData.status || 'Pendente de confirmação',
         equipmentName: resolvedEquipmentName,
       });
+      showToast({
+        variant: 'success',
+        title: 'Agendamento registado no ERP',
+        description: `Código do pedido: ${apiData.requestCode}`,
+      });
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Ocorreu um erro ao enviar o agendamento.'
-      );
+      const msg = err instanceof Error ? err.message : 'Ocorreu um erro ao enviar o agendamento.';
+      setErrorMsg(msg);
+      showToast({ variant: 'error', title: 'Erro ao registar agendamento', description: msg });
     } finally {
       setSubmitting(false);
     }
@@ -906,14 +924,13 @@ export function SchedulingPage() {
                 <ShieldCheck className="w-4 h-4 text-[#123E68]" />
                 Envio protegido e idempotente para o Ama Tec 365 (ERP)
               </p>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-bold hover:bg-[#123E68] disabled:opacity-60"
-              >
-                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                {submitting ? 'A registar no ERP...' : 'Enviar pedido de agendamento'}
-              </button>
+              <ActionSaveButton
+                status={submitting ? 'saving' : errorMsg ? 'error' : 'idle'}
+                idleLabel="Enviar pedido de agendamento"
+                savingLabel="A registar no ERP..."
+                errorLabel="Tentar enviar novamente"
+                className="px-6 py-3.5 text-sm"
+              />
             </div>
           </div>
         </form>

@@ -8,10 +8,36 @@ import { GoogleGenAI, Type, type FunctionDeclaration, type Content } from '@goog
 import { EQUIPMENT_CATALOG } from './src/data/catalog.ts';
 import { SERVICES_CATALOG } from './src/data/services.ts';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
-import { isErpConfigured, writeBookingToErp } from './server/erpBridge.ts';
+import {
+  isErpConfigured,
+  syncJobPostingToErp,
+  writeBookingToErp,
+  writeCareerApplicationToErp,
+} from './server/erpBridge.ts';
 import { injectPageMeta, resolvePageMeta } from './server/seoMeta.ts';
+import {
+  buildSignedDocumentUrl,
+  detectCareerDocumentSignature,
+  findDuplicateCareerApplication,
+  generateApplicationCode,
+  generateCandidateOtp,
+  hashCandidateOtp,
+  maskEmailForDisplay,
+  maskPhoneForDisplay,
+  normalizePhoneDigits,
+  sanitizeCandidateStatusView,
+  verifyCandidateOtp,
+  verifySignedDocumentToken,
+} from './server/careersCrypto.ts';
+import { CANDIDATE_STATUS_ORDER, CAREERS_BRAND, isJobPubliclyActive } from './src/data/careers.ts';
 import { parseGoogleMapsUrl, safeGoogleMapsHref } from './src/lib/mediaHelpers.ts';
 import type {
+  CandidateApplicationStatus,
+  CareerApplicationRecord,
+  CareerDocumentAttachment,
+  CareerExperienceEntry,
+  CareerOpportunityType,
+  JobPostingRecord,
   PendingServerIntake,
   RequestSource,
   ServerMetricsSnapshot,
@@ -23,6 +49,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.env.DATA_DIR || process.cwd());
 const DATA_FILE = path.join(DATA_DIR, '.erp_runtime_store.json');
 const UPLOADS_DIR = path.join(DATA_DIR, '.erp_uploads');
+const CAREERS_PRIVATE_DOCS_DIR = path.join(DATA_DIR, '.careers_private_docs');
 const BUILTIN_IMAGES_DIR = path.resolve(process.cwd(), 'src/assets/images');
 
 if (!fs.existsSync(DATA_DIR)) {
@@ -30,6 +57,9 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+if (!fs.existsSync(CAREERS_PRIVATE_DOCS_DIR)) {
+  fs.mkdirSync(CAREERS_PRIVATE_DOCS_DIR, { recursive: true });
 }
 
 interface EncryptedBlob {
@@ -50,6 +80,23 @@ type QueuedIntake = PendingServerIntake & {
   erpLastError?: string;
 };
 
+interface StoredCareerDocumentMeta {
+  docId: string;
+  filenameOnDisk: string;
+  originalFilename: string;
+  kind: 'cv' | 'certificado' | 'carta' | 'declaracao' | 'outro';
+  mimeType: string;
+  size: number;
+  uploadedAtIso: string;
+}
+
+interface StoredCareerOtpChallenge {
+  salt: string;
+  hash: string;
+  expiresAt: number;
+  attempts: number;
+}
+
 interface RuntimeStore {
   intakeQueue: QueuedIntake[];
   contactMessages: {
@@ -60,7 +107,11 @@ interface RuntimeStore {
     message: string;
     createdAtIso: string;
   }[];
+  careerApplications: CareerApplicationRecord[];
+  careerDocuments: Record<string, StoredCareerDocumentMeta>;
+  careerOtpChallenges: Record<string, StoredCareerOtpChallenge>;
   publishedBlogSlugs: string[];
+  publishedJobsSeo: JobPostingRecord[];
   metrics: {
     totalPageViews: number;
     visitorHashes: string[];
@@ -112,23 +163,50 @@ function loadStore(): RuntimeStore {
       const parsed = JSON.parse(raw) as PersistedRuntimeStore;
       let intakeQueue = Array.isArray(parsed.intakeQueue) ? parsed.intakeQueue : [];
       let contactMessages = Array.isArray(parsed.contactMessages) ? parsed.contactMessages : [];
+      let careerApplications = Array.isArray(parsed.careerApplications)
+        ? parsed.careerApplications
+        : [];
+      let careerDocuments =
+        parsed.careerDocuments && typeof parsed.careerDocuments === 'object'
+          ? parsed.careerDocuments
+          : {};
+      let careerOtpChallenges =
+        parsed.careerOtpChallenges && typeof parsed.careerOtpChallenges === 'object'
+          ? parsed.careerOtpChallenges
+          : {};
 
       const encKey = getEncryptionKey();
       if (parsed.encryptedSensitiveData && encKey) {
         const decrypted = decryptSensitiveJson<{
           intakeQueue?: RuntimeStore['intakeQueue'];
           contactMessages?: RuntimeStore['contactMessages'];
+          careerApplications?: RuntimeStore['careerApplications'];
+          careerDocuments?: RuntimeStore['careerDocuments'];
+          careerOtpChallenges?: RuntimeStore['careerOtpChallenges'];
         }>(parsed.encryptedSensitiveData, encKey);
         if (decrypted) {
           if (Array.isArray(decrypted.intakeQueue)) intakeQueue = decrypted.intakeQueue;
           if (Array.isArray(decrypted.contactMessages)) contactMessages = decrypted.contactMessages;
+          if (Array.isArray(decrypted.careerApplications)) {
+            careerApplications = decrypted.careerApplications;
+          }
+          if (decrypted.careerDocuments && typeof decrypted.careerDocuments === 'object') {
+            careerDocuments = decrypted.careerDocuments;
+          }
+          if (decrypted.careerOtpChallenges && typeof decrypted.careerOtpChallenges === 'object') {
+            careerOtpChallenges = decrypted.careerOtpChallenges;
+          }
         }
       }
 
       return {
         intakeQueue,
         contactMessages,
+        careerApplications,
+        careerDocuments,
+        careerOtpChallenges,
         publishedBlogSlugs: Array.isArray(parsed.publishedBlogSlugs) ? parsed.publishedBlogSlugs : [],
+        publishedJobsSeo: Array.isArray(parsed.publishedJobsSeo) ? parsed.publishedJobsSeo : [],
         metrics: {
           totalPageViews: parsed.metrics?.totalPageViews || 0,
           visitorHashes: Array.isArray(parsed.metrics?.visitorHashes) ? parsed.metrics.visitorHashes : [],
@@ -147,7 +225,11 @@ function loadStore(): RuntimeStore {
   return {
     intakeQueue: [],
     contactMessages: [],
+    careerApplications: [],
+    careerDocuments: {},
+    careerOtpChallenges: {},
     publishedBlogSlugs: [],
+    publishedJobsSeo: [],
     metrics: {
       totalPageViews: 0,
       visitorHashes: [],
@@ -170,10 +252,14 @@ function saveStore(currentStore: RuntimeStore): void {
             {
               intakeQueue: currentStore.intakeQueue,
               contactMessages: currentStore.contactMessages,
+              careerApplications: currentStore.careerApplications,
+              careerDocuments: currentStore.careerDocuments,
+              careerOtpChallenges: currentStore.careerOtpChallenges,
             },
             encKey
           ),
           publishedBlogSlugs: currentStore.publishedBlogSlugs,
+          publishedJobsSeo: currentStore.publishedJobsSeo,
           metrics: currentStore.metrics,
         }
       : currentStore;
@@ -581,12 +667,73 @@ async function syncIntakeToErp(rec: QueuedIntake): Promise<boolean> {
   }
 }
 
-/** Reenvia pedidos que falharam. Corre em segundo plano; nunca duplica (ID determinístico). */
+/** Reenvia pedidos e candidaturas que falharam. Corre em segundo plano; nunca duplica (ID determinístico). */
+async function syncCareerApplicationToErp(
+  rec: CareerApplicationRecord,
+  canonicalBase: string
+): Promise<boolean> {
+  if (rec.syncedToErp) return true;
+  if (!isErpConfigured()) return false;
+  try {
+    const signedDocUrls = (rec.documents || []).map((doc) => ({
+      docId: doc.docId,
+      kind: doc.kind,
+      originalFilename: doc.originalFilename,
+      signedUrl: buildSignedDocumentUrl(doc.docId, canonicalBase, 7 * 24 * 3600),
+    }));
+    const out = await writeCareerApplicationToErp(rec, signedDocUrls);
+    rec.syncedToErp = true;
+    rec.erpCandidateId = out.candidateId;
+    rec.erpApplicationId = out.applicationId;
+    if (out.internshipId) rec.erpInternshipId = out.internshipId;
+    rec.erpLastError = undefined;
+    saveStore(store);
+    return true;
+  } catch (err) {
+    rec.erpAttempts = (rec.erpAttempts || 0) + 1;
+    rec.erpLastError = (err instanceof Error ? err.message : 'erro desconhecido').slice(0, 200);
+    saveStore(store);
+    console.warn(
+      `Falha ao gravar candidatura ${rec.applicationCode} no ERP (tentativa ${rec.erpAttempts}): ${rec.erpLastError}`
+    );
+    return false;
+  }
+}
+
+function dispatchHrNotificationWebhook(event: string, payload: unknown): void {
+  const hrUrl = (process.env.HR_NOTIFICATION_WEBHOOK_URL || '').trim();
+  if (hrUrl && isSafeExternalHttpsUrl(hrUrl)) {
+    const body = JSON.stringify({ event, timestamp: new Date().toISOString(), payload });
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'User-Agent': 'amatec-careers-notifier/1.0',
+    };
+    const secret = (process.env.ERP_WEBHOOK_SECRET || '').trim();
+    if (secret) {
+      headers['X-Amatec-Signature'] = crypto.createHmac('sha256', secret).update(body).digest('hex');
+    }
+    void fetch(hrUrl, {
+      method: 'POST',
+      headers,
+      body,
+      signal: AbortSignal.timeout(4000),
+    }).catch((err) => console.warn('Notificação RH externa falhou:', err));
+  }
+  dispatchErpWebhook(event, payload);
+}
+
 async function retryPendingErpSync(): Promise<void> {
   if (!isErpConfigured()) return;
   const pending = store.intakeQueue.filter((r) => !r.syncedToFirestore && (r.erpAttempts || 0) < 200).slice(0, 20);
   for (const rec of pending) {
     await syncIntakeToErp(rec);
+  }
+  const canonicalBase = ((process.env.APP_URL || '').trim() || 'https://amatec.ao').replace(/\/$/, '');
+  const pendingCareers = store.careerApplications
+    .filter((c) => !c.syncedToErp && (c.erpAttempts || 0) < 200)
+    .slice(0, 20);
+  for (const appRec of pendingCareers) {
+    await syncCareerApplicationToErp(appRec, canonicalBase);
   }
 }
 
@@ -1024,23 +1171,74 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Admin dynamic sitemap sync for published blog articles
+  // Admin dynamic sitemap & SSR metadata sync (blog articles + published active jobs)
   app.post('/api/admin/seo-sync', async (req: Request, res: Response) => {
     if (!(await verifyAdminBearer(req, res))) return;
     if (!isPlainObject(req.body)) {
       res.status(400).json({ error: 'Payload inválido.' });
       return;
     }
-    const body = req.body as { blogSlugs?: unknown };
-    const slugs = Array.isArray(body.blogSlugs)
-      ? body.blogSlugs
-          .map((s) => sanitizeText(s, 128).toLowerCase())
-          .filter((s) => /^[a-z0-9_-]{3,128}$/.test(s))
-          .slice(0, 200)
-      : [];
-    store.publishedBlogSlugs = Array.from(new Set(slugs));
+    const body = req.body as { blogSlugs?: unknown; publishedJobs?: unknown };
+    if (body.blogSlugs !== undefined) {
+      const slugs = Array.isArray(body.blogSlugs)
+        ? body.blogSlugs
+            .map((s) => sanitizeText(s, 128).toLowerCase())
+            .filter((s) => /^[a-z0-9_-]{3,128}$/.test(s))
+            .slice(0, 200)
+        : [];
+      store.publishedBlogSlugs = Array.from(new Set(slugs));
+    }
+    if (Array.isArray(body.publishedJobs)) {
+      store.publishedJobsSeo = body.publishedJobs
+        .filter((j): j is Record<string, unknown> => isPlainObject(j))
+        .slice(0, 150)
+        .map((j): JobPostingRecord => {
+          const oppType: JobPostingRecord['opportunityType'] =
+            j.opportunityType === 'estagio-curricular' ||
+            j.opportunityType === 'estagio-profissional' ||
+            j.opportunityType === 'candidatura-espontanea'
+              ? j.opportunityType
+              : 'emprego';
+          const schedule: JobPostingRecord['workSchedule'] =
+            j.workSchedule === 'tempo-parcial' ||
+            j.workSchedule === 'flexivel' ||
+            j.workSchedule === 'estagio'
+              ? j.workSchedule
+              : 'tempo-integral';
+          const jobStatus: JobPostingRecord['status'] =
+            j.status === 'rascunho' || j.status === 'pausada' || j.status === 'encerrada'
+              ? j.status
+              : 'aberta';
+          return {
+            id: sanitizeText(j.id, 128),
+            slug: sanitizeText(j.slug, 128).toLowerCase(),
+            code: sanitizeText(j.code, 40),
+            title: sanitizeText(j.title, 160),
+            department: sanitizeText(j.department, 100),
+            opportunityType: oppType,
+            workSchedule: schedule,
+            location: sanitizeText(j.location, 120) || 'Luanda',
+            educationLevel: sanitizeText(j.educationLevel, 120),
+            experienceLevel: sanitizeText(j.experienceLevel, 120),
+            description: sanitizeText(j.description, 2000),
+            responsibilities: [],
+            requirements: [],
+            headcount: Number(j.headcount) || 1,
+            closingDate: sanitizeText(j.closingDate, 32),
+            publishedAt: sanitizeText(j.publishedAt, 32),
+            ogImageUrl: sanitizeText(j.ogImageUrl, 400),
+            status: jobStatus,
+            published: Boolean(j.published),
+          };
+        })
+        .filter((j) => /^[a-z0-9_-]{3,128}$/.test(j.slug));
+    }
     saveStore(store);
-    res.json({ ok: true, count: store.publishedBlogSlugs.length });
+    res.json({
+      ok: true,
+      count: store.publishedBlogSlugs.length,
+      jobsCount: store.publishedJobsSeo.length,
+    });
   });
 
   // Health
@@ -1633,14 +1831,726 @@ Página actual do visitante: ${safeCurrentPath}`;
     }
   });
 
-  // Sitemap XML & Robots.txt (canonical https://amatec.ao or configured APP_URL)
-  const getCanonicalBase = () => {
+  // =====================================================================
+  // AMA TEC CARREIRAS — API privada de recrutamento, estágios e ERP RH
+  // =====================================================================
+
+  const getCareersCanonicalBase = () => {
     const raw = (process.env.APP_URL || '').trim();
     if (raw && isSafeExternalHttpsUrl(raw) && !raw.includes('MY_APP_URL')) {
       return raw.replace(/\/$/, '');
     }
     return 'https://amatec.ao';
   };
+
+  // Upload privado de documentos de candidatura (CV PDF obrigatório + anexos opcionais)
+  app.post(
+    '/api/careers/upload-document',
+    express.json({ limit: '8mb' }),
+    (req: Request, res: Response) => {
+      const ip = req.ip || 'unknown';
+      if (!checkRateLimit(`careers-upload:${ip}`, 20, 60_000)) {
+        res.status(429).json({ error: 'Limite temporário de envio de documentos atingido. Aguarde um minuto.' });
+        return;
+      }
+      try {
+        if (!isPlainObject(req.body)) {
+          res.status(400).json({ error: 'Payload inválido.' });
+          return;
+        }
+        const body = req.body as {
+          filename?: unknown;
+          mimeType?: unknown;
+          kind?: unknown;
+          dataBase64?: unknown;
+        };
+
+        const rawKind = sanitizeText(body.kind, 24).toLowerCase();
+        const kind: StoredCareerDocumentMeta['kind'] =
+          rawKind === 'cv' ||
+          rawKind === 'certificado' ||
+          rawKind === 'carta' ||
+          rawKind === 'declaracao'
+            ? rawKind
+            : 'outro';
+
+        const mimeType = sanitizeText(body.mimeType, 120).toLowerCase();
+        let rawBase64 = typeof body.dataBase64 === 'string' ? body.dataBase64.trim() : '';
+        const commaIdx = rawBase64.indexOf(',');
+        if (commaIdx !== -1 && rawBase64.startsWith('data:')) {
+          rawBase64 = rawBase64.slice(commaIdx + 1);
+        }
+        if (!rawBase64 || !/^[A-Za-z0-9+/=\s]+$/.test(rawBase64)) {
+          res.status(400).json({ error: 'Conteúdo do documento ausente ou malformado.' });
+          return;
+        }
+
+        const buffer = Buffer.from(rawBase64, 'base64');
+        if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+          res.status(400).json({ error: 'Cada documento deve ter no máximo 5 MB.' });
+          return;
+        }
+
+        const format = detectCareerDocumentSignature(buffer, mimeType);
+        if (!format) {
+          res.status(400).json({
+            error:
+              'Formato não aceite ou assinatura binária inválida. Utilize PDF (obrigatório para CV), DOCX, JPG ou PNG.',
+          });
+          return;
+        }
+        if (kind === 'cv' && format !== 'pdf') {
+          res.status(400).json({
+            error: 'O Curriculum Vitae principal deve ser enviado exclusivamente em formato PDF.',
+          });
+          return;
+        }
+
+        const originalFilename = sanitizeText(body.filename, 140) || `documento.${format}`;
+        const docId = `cdoc_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+        const filenameOnDisk = `${docId}.${format}`;
+        const targetPath = path.resolve(CAREERS_PRIVATE_DOCS_DIR, filenameOnDisk);
+        if (!targetPath.startsWith(CAREERS_PRIVATE_DOCS_DIR + path.sep)) {
+          res.status(400).json({ error: 'Nome de ficheiro inválido.' });
+          return;
+        }
+
+        fs.writeFileSync(targetPath, buffer, { mode: 0o600 });
+
+        const finalMime =
+          format === 'pdf'
+            ? 'application/pdf'
+            : format === 'docx'
+              ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+              : format === 'png'
+                ? 'image/png'
+                : 'image/jpeg';
+
+        store.careerDocuments[docId] = {
+          docId,
+          filenameOnDisk,
+          originalFilename,
+          kind,
+          mimeType: finalMime,
+          size: buffer.length,
+          uploadedAtIso: new Date().toISOString(),
+        };
+        saveStore(store);
+
+        res.status(201).json({
+          ok: true,
+          docId,
+          kind,
+          originalFilename,
+          mimeType: finalMime,
+          size: buffer.length,
+          uploadedAtIso: store.careerDocuments[docId].uploadedAtIso,
+        });
+      } catch {
+        res.status(500).json({ error: 'Falha ao guardar documento no cofre privado.' });
+      }
+    }
+  );
+
+  // Download privado de documento de candidatura (apenas Administrador autenticado OU URL temporário assinado)
+  app.get('/api/careers/documents/:docId', async (req: Request, res: Response) => {
+    setNoStoreHeaders(res);
+    const docId = sanitizeText(req.params.docId, 80);
+    if (!/^cdoc_[a-zA-Z0-9_]+$/.test(docId)) {
+      res.status(400).json({ error: 'Identificador de documento inválido.' });
+      return;
+    }
+
+    const tokenParam = sanitizeText(req.query.token, 128);
+    const expParam = Number(req.query.exp);
+    const hasSignedAccess =
+      Boolean(tokenParam && Number.isFinite(expParam)) &&
+      verifySignedDocumentToken(docId, expParam, tokenParam);
+
+    if (!hasSignedAccess) {
+      if (!(await verifyAdminBearer(req, res))) return;
+    }
+
+    const meta = store.careerDocuments[docId];
+    if (!meta) {
+      res.status(404).json({ error: 'Documento não encontrado.' });
+      return;
+    }
+
+    const filePath = path.resolve(CAREERS_PRIVATE_DOCS_DIR, meta.filenameOnDisk);
+    if (!filePath.startsWith(CAREERS_PRIVATE_DOCS_DIR + path.sep) || !fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Ficheiro indisponível.' });
+      return;
+    }
+
+    const safeDownloadName = meta.originalFilename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName}"`);
+    res.sendFile(filePath);
+  });
+
+  // Submissão completa de candidatura (Vaga, Estágio Curricular, Estágio Profissional ou Espontânea)
+  app.post('/api/careers/applications', async (req: Request, res: Response) => {
+    const ip = req.ip || 'unknown';
+    if (!checkRateLimit(`careers-apply:${ip}`, 15, 60_000)) {
+      res.status(429).json({ error: 'Demasiados envios seguidos. Aguarde um minuto e tente novamente.' });
+      return;
+    }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Pedido inválido.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    if (body.honeypot && String(body.honeypot).trim().length > 0) {
+      res.status(400).json({ error: 'Envio bloqueado pela protecção anti-spam.' });
+      return;
+    }
+    if (typeof body.formLoadedAt === 'number' && Number.isFinite(body.formLoadedAt)) {
+      const dwellMs = Date.now() - body.formLoadedAt;
+      if (dwellMs < 1200) {
+        res.status(400).json({ error: 'Submissão demasiado rápida. Verifique os dados e tente novamente.' });
+        return;
+      }
+    }
+    if (!(await verifyTurnstile(body.turnstileToken, ip))) {
+      res.status(400).json({ error: 'Verificação anti-spam falhou. Recarregue a página e tente novamente.' });
+      return;
+    }
+
+    const idempotencyKey = sanitizeText(body.idempotencyKey, 128) || crypto.randomUUID();
+    const existingByIdem = store.careerApplications.find(
+      (a) => a.idempotencyKey === idempotencyKey
+    );
+    if (existingByIdem) {
+      res.status(200).json({
+        ok: true,
+        deduplicated: true,
+        applicationCode: existingByIdem.applicationCode,
+        status: existingByIdem.status,
+        createdAtIso: existingByIdem.createdAtIso,
+        channelSource: existingByIdem.channelSource,
+        erpSynced: existingByIdem.syncedToErp === true,
+      });
+      return;
+    }
+
+    const rawKind = sanitizeText(body.applicationKind, 40);
+    const applicationKind: CareerOpportunityType =
+      rawKind === 'emprego' ||
+      rawKind === 'estagio-curricular' ||
+      rawKind === 'estagio-profissional' ||
+      rawKind === 'candidatura-espontanea'
+        ? rawKind
+        : 'candidatura-espontanea';
+
+    const fullName = sanitizeText(body.fullName, 140);
+    const email = sanitizeText(body.email, 200).toLowerCase();
+    const phone = sanitizeText(body.phone, 32);
+    const whatsapp = sanitizeText(body.whatsapp, 32) || phone;
+    const province = sanitizeText(body.province, 80) || 'Luanda';
+    const municipality = sanitizeText(body.municipality, 80);
+    const neighborhood = sanitizeText(body.neighborhood, 100);
+    const linkedinOrPortfolio = sanitizeText(body.linkedinOrPortfolio, 300);
+
+    const educationLevel = sanitizeText(body.educationLevel, 120);
+    const courseOrField = sanitizeText(body.courseOrField, 140);
+    const institution = sanitizeText(body.institution, 160);
+    const rawGradStatus = sanitizeText(body.graduationStatus, 32);
+    const graduationStatus =
+      rawGradStatus === 'a-frequentar' || rawGradStatus === 'interrompido'
+        ? rawGradStatus
+        : 'concluido';
+    const graduationYear = sanitizeText(body.graduationYear, 16);
+
+    const noPriorExperience = body.noPriorExperience === true;
+    const rawExperiences = Array.isArray(body.experiences) ? body.experiences.slice(0, 10) : [];
+    const experiences: CareerExperienceEntry[] = rawExperiences
+      .filter((e): e is Record<string, unknown> => isPlainObject(e))
+      .map((e) => ({
+        company: sanitizeText(e.company, 140),
+        role: sanitizeText(e.role, 120),
+        period: sanitizeText(e.period, 80),
+        activities: sanitizeText(e.activities, 600),
+      }))
+      .filter((e) => e.company.length >= 2 && e.role.length >= 2);
+
+    const technicalSkills = Array.isArray(body.technicalSkills)
+      ? body.technicalSkills.map((s) => sanitizeText(s, 60)).filter(Boolean).slice(0, 25)
+      : [];
+    const behavioralSkills = Array.isArray(body.behavioralSkills)
+      ? body.behavioralSkills.map((s) => sanitizeText(s, 60)).filter(Boolean).slice(0, 20)
+      : [];
+    const toolsAndSoftware = sanitizeText(body.toolsAndSoftware, 300);
+    const availability = sanitizeText(body.availability, 120) || 'Imediata';
+    const motivationalSummary = sanitizeText(body.motivationalSummary, 2000);
+    const interestArea = sanitizeText(body.interestArea, 120);
+
+    const jobId = sanitizeText(body.jobId, 128);
+    const jobSlug = sanitizeText(body.jobSlug, 128).toLowerCase();
+    const jobCode = sanitizeText(body.jobCode, 40);
+    const jobTitle = sanitizeText(body.jobTitle, 160);
+    const channelSource = sanitizeText(body.channelSource, 60) || 'WEBSITE';
+
+    const applicationConsentAccepted = body.applicationConsentAccepted === true;
+    const talentPoolConsentAccepted = body.talentPoolConsentAccepted === true;
+
+    const rawDocs = Array.isArray(body.documentIds) ? body.documentIds.slice(0, 8) : [];
+    const documents: CareerDocumentAttachment[] = [];
+    for (const dIdRaw of rawDocs) {
+      const dId = sanitizeText(dIdRaw, 80);
+      const storedMeta = store.careerDocuments[dId];
+      if (storedMeta) {
+        documents.push({
+          docId: storedMeta.docId,
+          kind: storedMeta.kind,
+          originalFilename: storedMeta.originalFilename,
+          mimeType: storedMeta.mimeType,
+          size: storedMeta.size,
+          uploadedAtIso: storedMeta.uploadedAtIso,
+        });
+      }
+    }
+
+    const hasCvPdf = documents.some((d) => d.kind === 'cv' && d.mimeType === 'application/pdf');
+    if (
+      fullName.length < 2 ||
+      !EMAIL_REGEX.test(email) ||
+      normalizePhoneDigits(phone).length < 6 ||
+      interestArea.length < 2 ||
+      educationLevel.length < 2 ||
+      courseOrField.length < 2 ||
+      institution.length < 2 ||
+      !hasCvPdf ||
+      !applicationConsentAccepted
+    ) {
+      res.status(400).json({
+        error:
+          'Preencha os dados pessoais, formação académica, anexe o CV em PDF e aceite o consentimento de candidatura.',
+      });
+      return;
+    }
+
+    // Bloqueia candidaturas a vaga encerrada ou expirada conhecida
+    if (jobSlug) {
+      const matchedJob = store.publishedJobsSeo.find((j) => j.slug === jobSlug);
+      if (matchedJob && !isJobPubliclyActive(matchedJob)) {
+        res.status(410).json({
+          error: 'Esta vaga foi encerrada e já não aceita novas candidaturas.',
+        });
+        return;
+      }
+    }
+
+    // Deduplicação por email/telefone + vaga ou tipo/área nos últimos 7 dias
+    const duplicate = findDuplicateCareerApplication(store.careerApplications, {
+      email,
+      phone,
+      applicationKind,
+      jobSlug: jobSlug || undefined,
+      interestArea,
+    });
+    if (duplicate) {
+      res.status(409).json({
+        error: `Já existe uma candidatura recente registada para esta oportunidade (${duplicate.applicationCode}). Pode acompanhar o estado no portal de acompanhamento.`,
+        existingCode: duplicate.applicationCode,
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const newApp: CareerApplicationRecord = {
+      id: `cand_${crypto.randomBytes(8).toString('hex')}`,
+      applicationCode: generateApplicationCode(),
+      idempotencyKey,
+      applicationKind,
+      ...(jobId ? { jobId } : {}),
+      ...(jobSlug ? { jobSlug } : {}),
+      ...(jobCode ? { jobCode } : {}),
+      ...(jobTitle ? { jobTitle } : {}),
+      interestArea,
+      channelSource,
+      fullName,
+      email,
+      phone,
+      whatsapp,
+      province,
+      municipality,
+      neighborhood,
+      linkedinOrPortfolio,
+      educationLevel,
+      courseOrField,
+      institution,
+      graduationStatus,
+      graduationYear,
+      noPriorExperience,
+      experiences: noPriorExperience ? [] : experiences,
+      technicalSkills,
+      behavioralSkills,
+      toolsAndSoftware,
+      availability,
+      motivationalSummary,
+      documents,
+      applicationConsentAccepted: true,
+      talentPoolConsentAccepted,
+      status: 'Candidatura recebida',
+      nextStepNote:
+        'A equipa de Recursos Humanos da Ama Tec recebeu a sua candidatura e irá iniciar a triagem curricular.',
+      candidateMessages: [
+        {
+          id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+          message: `Candidatura ${
+            jobTitle ? `para "${jobTitle}"` : `(${interestArea})`
+          } registada com sucesso através do canal ${channelSource}.`,
+          createdAtIso: nowIso,
+          authorLabel: 'Ama Tec RH',
+        },
+      ],
+      createdAtIso: nowIso,
+      updatedAtIso: nowIso,
+      syncedToErp: false,
+    };
+
+    if (process.env.NODE_ENV === 'production' && !isErpConfigured()) {
+      console.error('ERP_FIREBASE_* em falta: candidatura recusada em produção.');
+      res.status(503).json({
+        error:
+          'O portal de recrutamento integrado ao Ama Tec 365 está temporariamente indisponível. Envie o seu CV para geral@amatec.ao.',
+      });
+      return;
+    }
+
+    store.careerApplications.unshift(newApp);
+    saveStore(store);
+
+    const base = getCareersCanonicalBase();
+    const signedDocUrls = newApp.documents.map((doc) => ({
+      docId: doc.docId,
+      kind: doc.kind,
+      originalFilename: doc.originalFilename,
+      signedUrl: buildSignedDocumentUrl(doc.docId, base, 7 * 24 * 3600),
+    }));
+
+    dispatchHrNotificationWebhook('erp.career_application.created', {
+      applicationCode: newApp.applicationCode,
+      applicationKind: newApp.applicationKind,
+      jobTitle: newApp.jobTitle || '',
+      interestArea: newApp.interestArea,
+      channelSource: newApp.channelSource,
+      fullName: newApp.fullName,
+      email: newApp.email,
+      phone: newApp.phone,
+      talentPoolConsentAccepted: newApp.talentPoolConsentAccepted,
+      documentLinks: signedDocUrls,
+      createdAtIso: newApp.createdAtIso,
+      notifyEmail: CAREERS_BRAND.email,
+    });
+
+    if (isErpConfigured()) {
+      const synced = await syncCareerApplicationToErp(newApp, base);
+      if (!synced) {
+        res.status(503).json({
+          error:
+            'Não foi possível concluir a sincronização com o Ama Tec 365 neste momento. Tente novamente dentro de instantes.',
+          applicationCode: newApp.applicationCode,
+        });
+        return;
+      }
+    }
+
+    res.status(201).json({
+      ok: true,
+      applicationCode: newApp.applicationCode,
+      status: newApp.status,
+      createdAtIso: newApp.createdAtIso,
+      channelSource: newApp.channelSource,
+      erpSynced: newApp.syncedToErp === true,
+    });
+  });
+
+  // Pedido de código OTP para acompanhamento seguro de candidatura
+  app.post('/api/careers/track/request-otp', (req: Request, res: Response) => {
+    setNoStoreHeaders(res);
+    const ip = req.ip || 'unknown';
+    if (!checkRateLimit(`careers-otp-req:${ip}`, 15, 60_000)) {
+      res.status(429).json({ error: 'Demasiados pedidos de verificação. Aguarde um minuto.' });
+      return;
+    }
+    const lockKey = `careers-track-lock:${ip}`;
+    const retryAfterSec = isAuthLockedOut(lockKey);
+    if (retryAfterSec > 0) {
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Demasiadas tentativas falhadas. Aguarde antes de tentar novamente.' });
+      return;
+    }
+
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Pedido inválido.' });
+      return;
+    }
+    const body = req.body as { applicationCode?: unknown; contact?: unknown };
+    const applicationCode = sanitizeText(body.applicationCode, 40).toUpperCase();
+    const contact = sanitizeText(body.contact, 200).toLowerCase();
+
+    if (!/^AT-CAND-\d{4}-[A-F0-9]{6}$/.test(applicationCode) || contact.length < 5) {
+      recordAuthFailure(lockKey);
+      res.status(400).json({
+        error: 'Introduza um código de candidatura válido (ex.: AT-CAND-2026-XXXXXX) e o email ou telefone registado.',
+      });
+      return;
+    }
+
+    const found = store.careerApplications.find((a) => a.applicationCode === applicationCode);
+    const contactDigits = normalizePhoneDigits(contact);
+    const matched =
+      found &&
+      (found.email.toLowerCase() === contact ||
+        (contactDigits.length >= 6 &&
+          (normalizePhoneDigits(found.phone) === contactDigits ||
+            normalizePhoneDigits(found.whatsapp) === contactDigits)));
+
+    if (!matched || !found) {
+      recordAuthFailure(lockKey);
+      res.status(404).json({
+        error: 'Não encontrámos nenhuma candidatura correspondente ao código e contacto indicados.',
+      });
+      return;
+    }
+
+    clearAuthFailures(lockKey);
+    const otp = generateCandidateOtp();
+    const salt = crypto.randomBytes(8).toString('hex');
+    const hash = hashCandidateOtp(otp, salt);
+    store.careerOtpChallenges[applicationCode] = {
+      salt,
+      hash,
+      expiresAt: Date.now() + 10 * 60_000,
+      attempts: 0,
+    };
+    saveStore(store);
+
+    const hasNotificationRelay = Boolean((process.env.HR_NOTIFICATION_WEBHOOK_URL || '').trim());
+    if (hasNotificationRelay) {
+      dispatchHrNotificationWebhook('erp.career_otp.requested', {
+        applicationCode,
+        email: found.email,
+        phone: found.phone,
+        otp,
+        expiresMinutes: 10,
+      });
+    }
+
+    const isEmailContact = contact.includes('@');
+    const maskedDestination = isEmailContact
+      ? maskEmailForDisplay(found.email)
+      : maskPhoneForDisplay(found.phone);
+
+    res.json({
+      ok: true,
+      applicationCode,
+      maskedDestination,
+      expiresMinutes: 10,
+      deliveryMode: hasNotificationRelay ? 'external_channel' : 'portal_verification',
+      ...(hasNotificationRelay ? {} : { verificationCodePreview: otp }),
+    });
+  });
+
+  // Validação do OTP e retorno exclusivo de campos públicos autorizados ao candidato
+  app.post('/api/careers/track/verify', (req: Request, res: Response) => {
+    setNoStoreHeaders(res);
+    const ip = req.ip || 'unknown';
+    if (!checkRateLimit(`careers-otp-verify:${ip}`, 20, 60_000)) {
+      res.status(429).json({ error: 'Demasiadas tentativas. Aguarde um minuto.' });
+      return;
+    }
+    const lockKey = `careers-verify-lock:${ip}`;
+    const retryAfterSec = isAuthLockedOut(lockKey);
+    if (retryAfterSec > 0) {
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'Bloqueio temporário por tentativas inválidas. Aguarde antes de tentar novamente.' });
+      return;
+    }
+
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Pedido inválido.' });
+      return;
+    }
+    const body = req.body as { applicationCode?: unknown; otp?: unknown };
+    const applicationCode = sanitizeText(body.applicationCode, 40).toUpperCase();
+    const otp = sanitizeText(body.otp, 12);
+
+    const challenge = store.careerOtpChallenges[applicationCode];
+    if (!challenge || challenge.expiresAt < Date.now()) {
+      recordAuthFailure(lockKey);
+      res.status(401).json({ error: 'Código OTP expirado ou inválido. Solicite um novo código.' });
+      return;
+    }
+    if (challenge.attempts >= 5) {
+      delete store.careerOtpChallenges[applicationCode];
+      saveStore(store);
+      recordAuthFailure(lockKey);
+      res.status(429).json({ error: 'Número máximo de tentativas excedido. Solicite um novo OTP.' });
+      return;
+    }
+
+    if (!verifyCandidateOtp(otp, challenge.salt, challenge.hash)) {
+      challenge.attempts += 1;
+      saveStore(store);
+      recordAuthFailure(lockKey);
+      res.status(401).json({ error: 'Código de verificação incorrecto.' });
+      return;
+    }
+
+    const found = store.careerApplications.find((a) => a.applicationCode === applicationCode);
+    if (!found) {
+      res.status(404).json({ error: 'Candidatura não encontrada.' });
+      return;
+    }
+
+    clearAuthFailures(lockKey);
+    res.json({
+      ok: true,
+      tracking: sanitizeCandidateStatusView(found),
+    });
+  });
+
+  // Endpoints Administrativos de RH / Candidaturas (Admin Bearer obrigatório)
+  app.get('/api/careers/admin/applications', async (req: Request, res: Response) => {
+    if (!(await verifyAdminBearer(req, res))) return;
+    const base = getCareersCanonicalBase();
+    const items = store.careerApplications.map((appRec) => ({
+      ...appRec,
+      signedDocuments: (appRec.documents || []).map((doc) => ({
+        ...doc,
+        downloadUrl: `/api/careers/documents/${encodeURIComponent(doc.docId)}`,
+        signedUrlForErp: buildSignedDocumentUrl(doc.docId, base, 3600),
+      })),
+    }));
+    res.json({ ok: true, applications: items });
+  });
+
+  app.patch('/api/careers/admin/applications/:code', async (req: Request, res: Response) => {
+    if (!(await verifyAdminBearer(req, res))) return;
+    const code = sanitizeText(req.params.code, 40).toUpperCase();
+    const appRec = store.careerApplications.find((a) => a.applicationCode === code);
+    if (!appRec) {
+      res.status(404).json({ error: 'Candidatura não encontrada.' });
+      return;
+    }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Dados inválidos.' });
+      return;
+    }
+    const body = req.body as {
+      status?: unknown;
+      nextStepNote?: unknown;
+      candidateMessage?: unknown;
+    };
+
+    const nextStatusRaw = sanitizeText(body.status, 60) as CandidateApplicationStatus;
+    if (body.status !== undefined) {
+      if (!CANDIDATE_STATUS_ORDER.includes(nextStatusRaw)) {
+        res.status(400).json({ error: 'Estado de candidatura inválido.' });
+        return;
+      }
+      appRec.status = nextStatusRaw;
+    }
+    if (body.nextStepNote !== undefined) {
+      appRec.nextStepNote = sanitizeText(body.nextStepNote, 600);
+    }
+    const msgText = sanitizeText(body.candidateMessage, 800);
+    if (msgText) {
+      appRec.candidateMessages.unshift({
+        id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+        message: msgText,
+        createdAtIso: new Date().toISOString(),
+        authorLabel: 'Ama Tec RH',
+      });
+    }
+    appRec.updatedAtIso = new Date().toISOString();
+    saveStore(store);
+
+    dispatchHrNotificationWebhook('erp.career_status.updated', {
+      applicationCode: appRec.applicationCode,
+      status: appRec.status,
+      nextStepNote: appRec.nextStepNote,
+      updatedAtIso: appRec.updatedAtIso,
+    });
+
+    res.json({ ok: true, application: appRec });
+  });
+
+  app.post('/api/careers/admin/sync-job', async (req: Request, res: Response) => {
+    if (!(await verifyAdminBearer(req, res))) return;
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Dados inválidos.' });
+      return;
+    }
+    try {
+      await syncJobPostingToErp(req.body as unknown as JobPostingRecord);
+      res.json({ ok: true, erpConfigured: isErpConfigured() });
+    } catch {
+      res.status(502).json({ error: 'Falha ao sincronizar vaga com o Ama Tec 365.' });
+    }
+  });
+
+  // Webhook autenticado (HMAC-SHA256) para o Ama Tec 365 ERP actualizar estados de candidatura em tempo real
+  app.post('/api/careers/erp/status-webhook', (req: Request, res: Response) => {
+    const secret = (process.env.ERP_WEBHOOK_SECRET || '').trim();
+    if (!secret) {
+      res.status(503).json({ error: 'ERP_WEBHOOK_SECRET não configurado no servidor.' });
+      return;
+    }
+    const sig = String(req.headers['x-amatec-signature'] || '').trim();
+    const rawBody = JSON.stringify(req.body || {});
+    const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    if (
+      !/^[a-f0-9]{64}$/i.test(sig) ||
+      !crypto.timingSafeEqual(Buffer.from(sig.toLowerCase(), 'hex'), Buffer.from(expected, 'hex'))
+    ) {
+      res.status(401).json({ error: 'Assinatura HMAC inválida.' });
+      return;
+    }
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ error: 'Payload inválido.' });
+      return;
+    }
+    const body = req.body as {
+      applicationCode?: unknown;
+      status?: unknown;
+      nextStepNote?: unknown;
+      candidateMessage?: unknown;
+    };
+    const code = sanitizeText(body.applicationCode, 40).toUpperCase();
+    const appRec = store.careerApplications.find((a) => a.applicationCode === code);
+    if (!appRec) {
+      res.status(404).json({ error: 'Candidatura não encontrada.' });
+      return;
+    }
+    const nextStatus = sanitizeText(body.status, 60) as CandidateApplicationStatus;
+    if (CANDIDATE_STATUS_ORDER.includes(nextStatus)) {
+      appRec.status = nextStatus;
+    }
+    if (body.nextStepNote !== undefined) {
+      appRec.nextStepNote = sanitizeText(body.nextStepNote, 600);
+    }
+    const msg = sanitizeText(body.candidateMessage, 800);
+    if (msg) {
+      appRec.candidateMessages.unshift({
+        id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+        message: msg,
+        createdAtIso: new Date().toISOString(),
+        authorLabel: 'Ama Tec 365 RH',
+      });
+    }
+    appRec.updatedAtIso = new Date().toISOString();
+    saveStore(store);
+    res.json({ ok: true });
+  });
+
+  // Sitemap XML & Robots.txt (canonical https://amatec.ao or configured APP_URL)
+  const getCanonicalBase = getCareersCanonicalBase;
 
   const escapeXml = (str: string) =>
     str
@@ -1661,6 +2571,7 @@ Página actual do visitante: ${safeCurrentPath}`;
         'Disallow: /admin',
         'Disallow: /login',
         'Disallow: /login-admin',
+        'Disallow: /carreiras/acompanhar',
         'Disallow: /api/',
         `Sitemap: ${base}/sitemap.xml`,
       ].join('\n')
@@ -1683,16 +2594,25 @@ Página actual do visitante: ${safeCurrentPath}`;
       '/politica-de-privacidade',
       '/cookies',
       '/portal-cliente',
+      '/carreiras',
+      '/carreiras/quem-somos',
+      '/carreiras/vagas',
+      '/carreiras/estagios',
+      '/carreiras/candidatura',
     ];
     const blogRoutes = store.publishedBlogSlugs
       .filter((slug) => /^[a-z0-9_-]{3,128}$/.test(slug))
       .map((slug) => `/blog/${slug}`);
+    const activeJobRoutes = store.publishedJobsSeo
+      .filter((j) => isJobPubliclyActive(j) && /^[a-z0-9_-]{3,128}$/.test(j.slug))
+      .map((j) => `/carreiras/vaga/${j.slug}`);
     const allUrls = Array.from(
       new Set([
         ...staticRoutes,
         ...EQUIPMENT_CATALOG.map((e) => `/equipamentos/${e.slug}`),
         ...SERVICES_CATALOG.map((s) => `/servicos/${s.slug}`),
         ...blogRoutes,
+        ...activeJobRoutes,
       ])
     );
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allUrls
@@ -1710,16 +2630,38 @@ Página actual do visitante: ${safeCurrentPath}`;
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
+    app.get('*', async (req: Request, res: Response, next) => {
+      if (path.extname(req.path)) {
+        res.status(404).end();
+        return;
+      }
+      try {
+        const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+        const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const meta = resolvePageMeta(req.path, store.publishedJobsSeo);
+        res
+          .status(meta.status)
+          .type('html')
+          .send(injectPageMeta(transformedHtml, meta, getCanonicalBase()));
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir, { index: false, maxAge: '1h' }));
     const indexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
     // SPA com meta tags por rota no HTML inicial (WhatsApp/Facebook/Google sem JavaScript)
     app.get('*', (req: Request, res: Response) => {
-      const meta = resolvePageMeta(req.path);
+      if (path.extname(req.path)) {
+        res.status(404).end();
+        return;
+      }
+      const meta = resolvePageMeta(req.path, store.publishedJobsSeo);
       res
         .status(meta.status)
         .type('html')

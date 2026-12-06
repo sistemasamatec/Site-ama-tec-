@@ -1,4 +1,5 @@
 import type { EquipmentCategoryId, EquipmentItem } from '../data/catalog';
+import type { ServicePageData } from '../data/services';
 import type { SiteSettingsRecord } from '../types/erp';
 
 export function safeExternalHref(url?: string): string | null {
@@ -267,6 +268,22 @@ export function resolveEquipmentImage(
     return specific;
   }
   return resolveCategoryImage(equipment.categoryId, equipment.imageUrl, settings);
+}
+
+export function parseServiceBannersMap(rawJson?: string): Record<string, string> {
+  return parseEquipmentImagesMap(rawJson);
+}
+
+export function resolveServiceBannerImage(
+  service: Pick<ServicePageData, 'slug' | 'defaultBannerImageUrl'>,
+  settings: SiteSettingsRecord
+): string {
+  const customMap = parseServiceBannersMap(settings.serviceBannersJson);
+  const specific = customMap[service.slug];
+  if (specific && isSafeImageUrl(specific)) {
+    return specific;
+  }
+  return service.defaultBannerImageUrl;
 }
 
 export async function uploadAdminImageFile(file: File, idToken: string): Promise<string> {

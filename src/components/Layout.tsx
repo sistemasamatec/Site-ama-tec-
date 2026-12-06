@@ -56,6 +56,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { label: 'Blog Técnico', to: '/blog' },
     { label: 'Contactos', to: '/contactos' },
     { label: 'Google Maps', to: '/contactos?aba=mapa' },
+    { label: 'Carreiras — Trabalhe Connosco', to: '/carreiras' },
+    { label: 'Vagas & Estágios', to: '/carreiras/vagas' },
     { label: 'Privacidade', to: '/politica-de-privacidade' },
     { label: 'Cookies', to: '/cookies' },
     { label: 'Portal Cliente', to: '/portal-cliente' },

@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Bloqueio global por defeito
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Cofre privado de documentos de candidaturas (CVs, certificados, cartas):
+    // Acesso público proibido; leitura apenas via servidor (Admin SDK / URL temporário assinado).
+    match /careers_private_docs/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Ficheiros públicos do CMS geridos exclusivamente por administradores verificados
+    match /public_cms/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'amatec.electronica@gmail.com'
+          || firestore.exists(/databases/ai-studio-3e4d088b-127a-42bf-b3a8-5a7ed2a92ac4/documents/admins/$(request.auth.uid))
+        );
+    }
+  }
+}

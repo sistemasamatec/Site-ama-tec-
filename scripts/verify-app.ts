@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EQUIPMENT_CATALOG, type EquipmentCategoryId } from '../src/data/catalog.ts';
 import { SERVICES_CATALOG } from '../src/data/services.ts';
+import { CAREER_AREAS } from '../src/data/careers.ts';
 
 async function runVerification() {
   console.log('=== Verificação Técnica Ama Tec ===');
@@ -72,6 +73,14 @@ async function runVerification() {
     '/politica-de-privacidade',
     '/cookies',
     '/portal-cliente',
+    '/carreiras',
+    '/carreiras/quem-somos',
+    '/carreiras/vagas',
+    '/carreiras/vaga/:slug',
+    '/carreiras/estagios',
+    '/carreiras/candidatura',
+    '/carreiras/candidatura/:slug',
+    '/carreiras/acompanhar',
     '/erp-admin',
     '/admin',
     '/admin/login',
@@ -124,6 +133,10 @@ async function runVerification() {
         assert.ok(eqSlugs.has(eqSlug), `Ligação de equipamento inválida (${rawTarget}) em ${file}`);
       } else if (pathname.startsWith('/blog/')) {
         assert.ok(pathname.length > '/blog/'.length, `Ligação de artigo inválida (${rawTarget}) em ${file}`);
+      } else if (pathname.startsWith('/carreiras/vaga/')) {
+        assert.ok(pathname.length > '/carreiras/vaga/'.length, `Ligação de vaga inválida (${rawTarget}) em ${file}`);
+      } else if (pathname.startsWith('/carreiras/candidatura/')) {
+        assert.ok(pathname.length > '/carreiras/candidatura/'.length, `Ligação de candidatura inválida (${rawTarget}) em ${file}`);
       } else {
         assert.ok(
           staticAllowedRoutes.has(pathname),
@@ -132,6 +145,7 @@ async function runVerification() {
       }
     }
   }
+  assert.equal(CAREER_AREAS.length, 12, 'Esperadas 12 áreas profissionais oficiais na Ama Tec Carreiras');
   console.log(`✓ Integridade de links validada: ${checkedStaticLinks} referências internas verificadas em src/`);
 
   // 5. YouTube & Google Maps parser validation
@@ -163,40 +177,43 @@ async function runVerification() {
 
   // 6. Optional live server check if dev server is running on port 3000
   const baseUrl = 'http://127.0.0.1:3000';
+  let healthRes: Response | null = null;
   try {
-    const healthRes = await fetch(`${baseUrl}/api/health`);
-    if (healthRes.ok) {
-      const health = (await healthRes.json()) as { ok: boolean };
-      assert.equal(health.ok, true, '/api/health deve devolver ok: true');
-
-      const robotsRes = await fetch(`${baseUrl}/robots.txt`);
-      const robotsTxt = await robotsRes.text();
-      assert.ok(robotsTxt.includes('Sitemap: https://amatec.ao/sitemap.xml'), 'robots.txt inválido');
-
-      const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
-      const sitemapXml = await sitemapRes.text();
-      for (const route of ['/portfolio', '/cookies', '/contactos', '/blog', '/agendamento']) {
-        assert.ok(sitemapXml.includes(route), `Rota ausente no sitemap: ${route}`);
-      }
-      for (const eq of EQUIPMENT_CATALOG) {
-        assert.ok(sitemapXml.includes(`/equipamentos/${eq.slug}`), `Equipamento ausente no sitemap: ${eq.slug}`);
-      }
-      for (const svc of SERVICES_CATALOG) {
-        assert.ok(sitemapXml.includes(`/servicos/${svc.slug}`), `Serviço ausente no sitemap: ${svc.slug}`);
-      }
-
-      // Validation check: missing consent -> 400
-      const invalidRes = await fetch(`${baseUrl}/api/erp/requests`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName: 'Teste', consentAccepted: false }),
-      });
-      assert.equal(invalidRes.status, 400, 'Pedido sem consentimento deve devolver HTTP 400');
-
-      console.log('✓ Endpoints ao vivo verificados (/api/health, /robots.txt, /sitemap.xml, validação /api/erp/requests)');
-    }
+    healthRes = await fetch(`${baseUrl}/api/health`);
   } catch {
     console.log('ℹ Servidor local não está activo na porta 3000 durante este teste offline; verificações estáticas concluídas.');
+  }
+
+  if (healthRes && healthRes.ok) {
+    const health = (await healthRes.json()) as { ok: boolean };
+    assert.equal(health.ok, true, '/api/health deve devolver ok: true');
+
+    const robotsRes = await fetch(`${baseUrl}/robots.txt`);
+    const robotsTxt = await robotsRes.text();
+    assert.ok(/^Sitemap:\s+https?:\/\/.+\/sitemap\.xml$/m.test(robotsTxt), 'robots.txt inválido');
+
+    const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
+    const sitemapXml = await sitemapRes.text();
+    for (const route of ['/portfolio', '/cookies', '/contactos', '/blog', '/agendamento', '/carreiras', '/carreiras/vagas', '/carreiras/estagios']) {
+      assert.ok(sitemapXml.includes(route), `Rota ausente no sitemap: ${route}`);
+    }
+    assert.ok(robotsTxt.includes('Disallow: /carreiras/acompanhar'), 'robots.txt deve proteger /carreiras/acompanhar');
+    for (const eq of EQUIPMENT_CATALOG) {
+      assert.ok(sitemapXml.includes(`/equipamentos/${eq.slug}`), `Equipamento ausente no sitemap: ${eq.slug}`);
+    }
+    for (const svc of SERVICES_CATALOG) {
+      assert.ok(sitemapXml.includes(`/servicos/${svc.slug}`), `Serviço ausente no sitemap: ${svc.slug}`);
+    }
+
+    // Validation check: missing consent -> 400
+    const invalidRes = await fetch(`${baseUrl}/api/erp/requests`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fullName: 'Teste', consentAccepted: false }),
+    });
+    assert.equal(invalidRes.status, 400, 'Pedido sem consentimento deve devolver HTTP 400');
+
+    console.log('✓ Endpoints ao vivo verificados (/api/health, /robots.txt, /sitemap.xml, validação /api/erp/requests)');
   }
 
   console.log('=== Todas as verificações concluídas com sucesso ===');

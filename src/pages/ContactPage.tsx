@@ -6,7 +6,6 @@ import {
   MapPin,
   Clock,
   CheckCircle2,
-  Loader2,
   ExternalLink,
   Navigation,
   MessageSquare,
@@ -17,6 +16,8 @@ import { LocationMap } from '../components/LocationMap';
 import { TurnstileWidget } from '../components/TurnstileWidget';
 import { AMA_TEC_INFO } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
+import { useToast } from '../context/ToastContext';
+import { ActionSaveButton } from '../components/ActionFeedback';
 import {
   buildGoogleMapsDirectionsUrl,
   parseGoogleMapsUrl,
@@ -26,6 +27,7 @@ import {
 
 export function ContactPage() {
   const { settings, trackEvent } = useAppContext();
+  const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab =
     searchParams.get('aba') === 'mapa' ||
@@ -98,6 +100,11 @@ export function ContactPage() {
         throw new Error(data.error || 'Erro ao enviar mensagem.');
       }
       setProtocol(data.protocol);
+      showToast({
+        variant: 'success',
+        title: 'Mensagem enviada com sucesso',
+        description: `Protocolo ${data.protocol}. Responderemos em breve.`,
+      });
       setName('');
       setContact('');
       setSubject('');
@@ -109,7 +116,9 @@ export function ContactPage() {
           : `c_${Date.now()}_${Math.random().toString(36).slice(2)}`
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erro de comunicação.');
+      const msg = err instanceof Error ? err.message : 'Erro de comunicação.';
+      setErrorMsg(msg);
+      showToast({ variant: 'error', title: 'Erro ao enviar mensagem', description: msg });
     } finally {
       setSending(false);
     }
@@ -423,14 +432,13 @@ export function ContactPage() {
                       </span>
                     </label>
                     <TurnstileWidget onToken={setTurnstileToken} />
-                    <button
-                      type="submit"
-                      disabled={sending}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68] disabled:opacity-60"
-                    >
-                      {sending && <Loader2 className="w-4 h-4 animate-spin" />}
-                      Enviar mensagem
-                    </button>
+                    <ActionSaveButton
+                      status={sending ? 'saving' : errorMsg ? 'error' : 'idle'}
+                      idleLabel="Enviar mensagem"
+                      savingLabel="A enviar mensagem..."
+                      errorLabel="Tentar enviar novamente"
+                      className="px-5 py-2.5 text-sm font-semibold"
+                    />
                   </form>
                 )}
               </div>

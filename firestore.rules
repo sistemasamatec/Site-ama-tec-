@@ -45,6 +45,10 @@ service cloud.firestore {
       return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
     }
 
+    function isValidOptionalStringList(data, key, maxItems) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxItems);
+    }
+
     // Entity Validators
     function isValidAdminUser(data) {
       return data.keys().hasAll(['uid', 'email', 'name', 'role', 'createdAt']) &&
@@ -59,7 +63,7 @@ service cloud.firestore {
     function isValidAuditLog(data) {
       return data.keys().hasAll(['entityType', 'entityId', 'action', 'actorUid', 'details', 'createdAt']) &&
         data.keys().hasOnly(['entityType', 'entityId', 'action', 'actorUid', 'actorEmail', 'details', 'createdAt']) &&
-        data.entityType in ['portfolio', 'blog', 'settings', 'video'] &&
+        data.entityType in ['portfolio', 'blog', 'settings', 'video', 'job'] &&
         data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
         data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
         isValidId(data.actorUid) &&
@@ -74,11 +78,12 @@ service cloud.firestore {
           'serviceDate', 'published', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'equipmentName', 'brand', 'problemIdentified', 'interventionExecuted', 'resultSummary',
+          'equipmentName', 'brand', 'serviceSlug', 'problemIdentified', 'interventionExecuted', 'resultSummary',
           'serviceDate', 'beforeNote', 'afterNote', 'imageUrl', 'published', 'createdAt', 'updatedAt'
         ]) &&
         data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
         isValidOptionalString(data, 'brand', 80) &&
+        isValidOptionalString(data, 'serviceSlug', 80) &&
         data.problemIdentified is string && data.problemIdentified.size() >= 5 && data.problemIdentified.size() <= 1000 &&
         data.interventionExecuted is string && data.interventionExecuted.size() >= 5 && data.interventionExecuted.size() <= 1500 &&
         data.resultSummary is string && data.resultSummary.size() >= 5 && data.resultSummary.size() <= 600 &&
@@ -129,7 +134,7 @@ service cloud.firestore {
           'whatsappNumber', 'phoneSecondary', 'email', 'address', 'announcementText',
           'heroBadge', 'heroTitle', 'heroSubtitle', 'ctaTitle', 'ctaSubtitle',
           'heroImageUrl', 'aboutImageUrl', 'catDomesticImageUrl', 'catIndustrialImageUrl',
-          'catElectronicsImageUrl', 'equipmentImagesJson', 'logoUrl', 'logoFooterUrl',
+          'catElectronicsImageUrl', 'equipmentImagesJson', 'serviceBannersJson', 'logoUrl', 'logoFooterUrl',
           'youtubeUrl', 'facebookUrl', 'instagramUrl', 'tiktokUrl', 'linkedinUrl',
           'googleMapsUrl', 'googleMapsLabel', 'googleMapsLat', 'googleMapsLng', 'updatedAt'
         ]) &&
@@ -152,6 +157,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'catIndustrialImageUrl', 400) &&
         isValidOptionalString(data, 'catElectronicsImageUrl', 400) &&
         isValidOptionalString(data, 'equipmentImagesJson', 16000) &&
+        isValidOptionalString(data, 'serviceBannersJson', 16000) &&
         isValidOptionalString(data, 'logoUrl', 400) &&
         isValidOptionalString(data, 'logoFooterUrl', 400) &&
         isValidOptionalString(data, 'youtubeUrl', 300) &&
@@ -172,8 +178,8 @@ service cloud.firestore {
           'socialPlatform', 'publishedDate', 'published', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'title', 'youtubeUrl', 'youtubeId', 'category',
-          'socialPlatform', 'description', 'publishedDate',
+          'title', 'youtubeUrl', 'youtubeId', 'category', 'serviceSlug',
+          'socialPlatform', 'socialPostUrl', 'description', 'publishedDate',
           'published', 'createdAt', 'updatedAt'
         ]) &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
@@ -181,9 +187,53 @@ service cloud.firestore {
         data.youtubeId is string && data.youtubeId.size() >= 6 && data.youtubeId.size() <= 32 &&
         data.youtubeId.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        isValidOptionalString(data, 'serviceSlug', 80) &&
         data.socialPlatform in ['YouTube', 'Instagram', 'TikTok', 'Facebook', 'LinkedIn'] &&
+        isValidOptionalString(data, 'socialPostUrl', 300) &&
         isValidOptionalString(data, 'description', 600) &&
         data.publishedDate is string && data.publishedDate.size() >= 4 && data.publishedDate.size() <= 32 &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJobPosting(data) {
+      return data.keys().hasAll([
+          'slug', 'code', 'title', 'department', 'opportunityType', 'workSchedule',
+          'location', 'educationLevel', 'experienceLevel', 'description',
+          'responsibilities', 'requirements', 'headcount', 'closingDate',
+          'status', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'slug', 'code', 'title', 'department', 'opportunityType', 'workSchedule',
+          'location', 'educationLevel', 'experienceLevel', 'description',
+          'responsibilities', 'requirements', 'technicalSkills', 'behavioralSkills',
+          'requiredDocuments', 'headcount', 'remunerationNote', 'closingDate',
+          'publishedAt', 'shareHashtags', 'ogImageUrl', 'status', 'published',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.slug is string && data.slug.size() >= 3 && data.slug.size() <= 128 && data.slug.matches('^[a-z0-9_\\-]+$') &&
+        data.code is string && data.code.size() >= 3 && data.code.size() <= 40 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 100 &&
+        data.opportunityType in ['emprego', 'estagio-curricular', 'estagio-profissional', 'candidatura-espontanea'] &&
+        data.workSchedule in ['tempo-integral', 'tempo-parcial', 'flexivel', 'estagio'] &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 120 &&
+        data.educationLevel is string && data.educationLevel.size() >= 2 && data.educationLevel.size() <= 120 &&
+        data.experienceLevel is string && data.experienceLevel.size() >= 2 && data.experienceLevel.size() <= 120 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 5000 &&
+        data.responsibilities is list && data.responsibilities.size() >= 1 && data.responsibilities.size() <= 30 &&
+        data.requirements is list && data.requirements.size() >= 1 && data.requirements.size() <= 30 &&
+        isValidOptionalStringList(data, 'technicalSkills', 30) &&
+        isValidOptionalStringList(data, 'behavioralSkills', 30) &&
+        isValidOptionalStringList(data, 'requiredDocuments', 20) &&
+        data.headcount is int && data.headcount >= 1 && data.headcount <= 100 &&
+        isValidOptionalString(data, 'remunerationNote', 200) &&
+        data.closingDate is string && data.closingDate.size() >= 4 && data.closingDate.size() <= 32 &&
+        isValidOptionalString(data, 'publishedAt', 32) &&
+        isValidOptionalString(data, 'shareHashtags', 300) &&
+        isValidOptionalString(data, 'ogImageUrl', 400) &&
+        data.status in ['rascunho', 'aberta', 'pausada', 'encerrada'] &&
         data.published is bool &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -253,6 +303,17 @@ service cloud.firestore {
       allow update: if isValidId(videoId) && isAdmin() && isValidVideoGalleryItem(incoming()) &&
         incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(videoId) && isAdmin();
+    }
+
+    // 7. Job Postings (public only when published by Admin/HR; candidate PII NEVER stored here)
+    match /job_postings/{jobId} {
+      allow get: if isValidId(jobId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isValidId(jobId) && isAdmin() && isValidJobPosting(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(jobId) && isAdmin() && isValidJobPosting(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(jobId) && isAdmin();
     }
   }
 }

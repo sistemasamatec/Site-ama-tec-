@@ -18,7 +18,7 @@
       "description": "Append-only CMS administrative audit trail.",
       "type": "object",
       "properties": {
-        "entityType": { "type": "string", "enum": ["portfolio", "blog", "settings", "video"] },
+        "entityType": { "type": "string", "enum": ["portfolio", "blog", "settings", "video", "job"] },
         "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "action": { "type": "string", "minLength": 2, "maxLength": 80 },
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -35,6 +35,7 @@
       "properties": {
         "equipmentName": { "type": "string", "minLength": 2, "maxLength": 140 },
         "brand": { "type": "string", "maxLength": 80 },
+        "serviceSlug": { "type": "string", "maxLength": 80 },
         "problemIdentified": { "type": "string", "minLength": 5, "maxLength": 1000 },
         "interventionExecuted": { "type": "string", "minLength": 5, "maxLength": 1500 },
         "resultSummary": { "type": "string", "minLength": 5, "maxLength": 600 },
@@ -122,6 +123,7 @@
         "catIndustrialImageUrl": { "type": "string", "maxLength": 400 },
         "catElectronicsImageUrl": { "type": "string", "maxLength": 400 },
         "equipmentImagesJson": { "type": "string", "maxLength": 16000 },
+        "serviceBannersJson": { "type": "string", "maxLength": 16000 },
         "logoUrl": { "type": "string", "maxLength": 400 },
         "logoFooterUrl": { "type": "string", "maxLength": 400 },
         "youtubeUrl": { "type": "string", "maxLength": 300 },
@@ -153,7 +155,9 @@
         "youtubeUrl": { "type": "string", "minLength": 10, "maxLength": 300 },
         "youtubeId": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "serviceSlug": { "type": "string", "maxLength": 80 },
         "socialPlatform": { "type": "string", "enum": ["YouTube", "Instagram", "TikTok", "Facebook", "LinkedIn"] },
+        "socialPostUrl": { "type": "string", "maxLength": 300 },
         "description": { "type": "string", "maxLength": 600 },
         "publishedDate": { "type": "string", "minLength": 4, "maxLength": 32 },
         "published": { "type": "boolean" },
@@ -167,6 +171,64 @@
         "category",
         "socialPlatform",
         "publishedDate",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JobPosting": {
+      "title": "JobPosting",
+      "description": "Authorized public recruitment or internship opening published by Ama Tec HR / ERP.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "opportunityType": {
+          "type": "string",
+          "enum": ["emprego", "estagio-curricular", "estagio-profissional", "candidatura-espontanea"]
+        },
+        "workSchedule": {
+          "type": "string",
+          "enum": ["tempo-integral", "tempo-parcial", "flexivel", "estagio"]
+        },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "educationLevel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "experienceLevel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 5000 },
+        "responsibilities": { "type": "array", "items": { "type": "string" } },
+        "requirements": { "type": "array", "items": { "type": "string" } },
+        "technicalSkills": { "type": "array", "items": { "type": "string" } },
+        "behavioralSkills": { "type": "array", "items": { "type": "string" } },
+        "requiredDocuments": { "type": "array", "items": { "type": "string" } },
+        "headcount": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "remunerationNote": { "type": "string", "maxLength": 200 },
+        "closingDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "publishedAt": { "type": "string", "maxLength": 32 },
+        "shareHashtags": { "type": "string", "maxLength": 300 },
+        "ogImageUrl": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["rascunho", "aberta", "pausada", "encerrada"] },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slug",
+        "code",
+        "title",
+        "department",
+        "opportunityType",
+        "workSchedule",
+        "location",
+        "educationLevel",
+        "experienceLevel",
+        "description",
+        "responsibilities",
+        "requirements",
+        "headcount",
+        "closingDate",
+        "status",
         "published",
         "createdAt",
         "updatedAt"
@@ -197,6 +259,10 @@
     "/video_gallery/{videoId}": {
       "schema": { "$ref": "#/entities/VideoGalleryItem" },
       "description": "Public YouTube video gallery items."
+    },
+    "/job_postings/{jobId}": {
+      "schema": { "$ref": "#/entities/JobPosting" },
+      "description": "Public recruitment and internship openings published by Ama Tec HR."
     }
   }
 }

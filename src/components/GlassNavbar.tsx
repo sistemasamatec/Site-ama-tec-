@@ -695,6 +695,20 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
               {/* Rodapé discreto do painel */}
               <div className="mt-4 pt-3 border-t border-[#0B1F3A]/10 flex flex-wrap items-center justify-end gap-5 text-xs">
                 <SmartLink
+                  to="/carreiras"
+                  onClick={() => closeServicesMenu()}
+                  className="font-semibold text-[#123E68] hover:text-[#0B1F3A] transition-colors"
+                >
+                  Carreiras — Trabalhe Connosco
+                </SmartLink>
+                <SmartLink
+                  to="/carreiras/estagios"
+                  onClick={() => closeServicesMenu()}
+                  className="font-medium text-slate-600 hover:text-[#0B1F3A] transition-colors"
+                >
+                  Estágios
+                </SmartLink>
+                <SmartLink
                   to="/resultados"
                   onClick={() => closeServicesMenu()}
                   className="font-medium text-slate-600 hover:text-[#0B1F3A] transition-colors"

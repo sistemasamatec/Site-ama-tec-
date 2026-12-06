@@ -27,6 +27,13 @@ const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m
 const CookiesPage = lazy(() => import('./pages/CookiesPage').then((m) => ({ default: m.CookiesPage })));
 const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage').then((m) => ({ default: m.ClientPortalPage })));
 const ErpAdminPage = lazy(() => import('./pages/ErpAdminPage').then((m) => ({ default: m.ErpAdminPage })));
+const CareersHomePage = lazy(() => import('./pages/careers/CareersHomePage').then((m) => ({ default: m.CareersHomePage })));
+const CareersAboutPage = lazy(() => import('./pages/careers/CareersAboutPage').then((m) => ({ default: m.CareersAboutPage })));
+const CareersJobsPage = lazy(() => import('./pages/careers/CareersJobsPage').then((m) => ({ default: m.CareersJobsPage })));
+const CareersJobDetailPage = lazy(() => import('./pages/careers/CareersJobDetailPage').then((m) => ({ default: m.CareersJobDetailPage })));
+const CareersInternshipsPage = lazy(() => import('./pages/careers/CareersInternshipsPage').then((m) => ({ default: m.CareersInternshipsPage })));
+const CareersApplyPage = lazy(() => import('./pages/careers/CareersApplyPage').then((m) => ({ default: m.CareersApplyPage })));
+const CareersTrackPage = lazy(() => import('./pages/careers/CareersTrackPage').then((m) => ({ default: m.CareersTrackPage })));
 
 function RouteLoadingFallback() {
   return (
@@ -95,6 +102,14 @@ export default function App() {
                     <Route path="/politica-de-privacidade" element={<PrivacyPolicyPage />} />
                     <Route path="/cookies" element={<CookiesPage />} />
                     <Route path="/portal-cliente" element={<ClientPortalPage />} />
+                    <Route path="/carreiras" element={<CareersHomePage />} />
+                    <Route path="/carreiras/quem-somos" element={<CareersAboutPage />} />
+                    <Route path="/carreiras/vagas" element={<CareersJobsPage />} />
+                    <Route path="/carreiras/vaga/:slug" element={<CareersJobDetailPage />} />
+                    <Route path="/carreiras/estagios" element={<CareersInternshipsPage />} />
+                    <Route path="/carreiras/candidatura" element={<CareersApplyPage />} />
+                    <Route path="/carreiras/candidatura/:slug" element={<CareersApplyPage />} />
+                    <Route path="/carreiras/acompanhar" element={<CareersTrackPage />} />
                     <Route path="/erp-admin" element={<Navigate to="/admin" replace />} />
                     <Route path="/admin" element={<ErpAdminPage />} />
                     <Route path="/admin/login" element={<ErpAdminPage />} />

@@ -5,6 +5,9 @@ export interface ServicePageData {
   shortTitle: string;
   intro: string;
   description: string;
+  defaultBannerImageUrl: string;
+  defaultVideoCategories: string[];
+  matchKeywords: string[];
   coveredEquipments: string[];
   relatedEquipmentSlugs: string[];
   evaluatedProblems: string[];
@@ -24,6 +27,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Assistência técnica rigorosa para recuperar electrodomésticos domésticos com segurança e transparência.',
     description:
       'Avaliamos avarias eléctricas, electrónicas e mecânicas em máquinas de lavar, secadoras, fogões, fornos, micro-ondas, televisores e pequenos aparelhos. Todo o trabalho inicia com diagnóstico técnico e só avança após aprovação do orçamento pelo cliente.',
+    defaultBannerImageUrl: '/src/assets/images/cat_home_appliances_1796190587702.jpg',
+    defaultVideoCategories: ['Reparações & Bancada', 'Dicas & Segurança'],
+    matchKeywords: ['electrodomést', 'lavar', 'secar', 'loiça', 'fogão', 'forno', 'micro-ondas', 'televisor', 'tv', 'indução'],
     coveredEquipments: ['Televisores', 'Máquinas de lavar roupa', 'Máquinas de secar e loiça', 'Micro-ondas, fornos, fogões e placas de indução'],
     relatedEquipmentSlugs: ['televisores', 'maquinas-lavar-roupa', 'micro-ondas', 'placas-inducao'],
     evaluatedProblems: [
@@ -64,6 +70,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Reduza paragens inesperadas e prolongue a vida útil dos equipamentos da sua casa ou empresa.',
     description:
       'A manutenção preventiva programa inspecções técnicas periódicas, limpeza interna, verificação de isolamento eléctrico, aperto de ligações, calibração de sensores e substituição antecipada de peças de desgaste.',
+    defaultBannerImageUrl: '/src/assets/images/about_amatec_workshop_1796190589840.jpg',
+    defaultVideoCategories: ['Dicas & Segurança', 'Equipamentos Industriais'],
+    matchKeywords: ['preventiv', 'limpeza', 'calibra', 'inspec', 'revisão', 'manutenção'],
     coveredEquipments: ['Cozinhas e lavandarias industriais', 'Equipamentos POS e informáticos', 'Sistemas de comando e electrodomésticos de uso intensivo'],
     relatedEquipmentSlugs: ['cozinha-industrial', 'lavandaria-industrial', 'computadores', 'equipamentos-pos'],
     evaluatedProblems: [
@@ -99,6 +108,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Resposta técnica estruturada quando um equipamento avaria e precisa de voltar a operar em segurança.',
     description:
       'Realizamos intervenções correctivas planeadas ou urgentes para repor a operacionalidade de equipamentos domésticos, comerciais e industriais, identificando não só o sintoma mas a causa raiz da avaria.',
+    defaultBannerImageUrl: '/src/assets/images/hero_amatec_lab_1796190587336.jpg',
+    defaultVideoCategories: ['Reparações & Bancada', 'Equipamentos Industriais'],
+    matchKeywords: ['correctiv', 'avaria', 'bomba', 'motor', 'forno', 'lavadora', 'balança'],
     coveredEquipments: ['Fornos e fogões industriais', 'Lavadoras industriais', 'Sistemas POS e balanças', 'Electrodomésticos residenciais'],
     relatedEquipmentSlugs: ['fornos-industriais', 'maquinas-lavar-industrial', 'balancas', 'fogoes-eletricos-gas'],
     evaluatedProblems: [
@@ -134,6 +146,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Instalação técnica correcta desde o primeiro dia para evitar avarias precoces e riscos eléctricos.',
     description:
       'Uma percentagem significativa das avarias resulta de ligações eléctricas sem protecção, nivelamento deficiente ou pressão hidráulica inadequada. A Ama Tec executa a instalação técnica e testes iniciais.',
+    defaultBannerImageUrl: '/src/assets/images/cat_home_appliances_1796190587702.jpg',
+    defaultVideoCategories: ['Dicas & Segurança', 'Reparações & Bancada'],
+    matchKeywords: ['instalação', 'montagem', 'exaustor', 'placa de indução', 'nivelamento'],
     coveredEquipments: ['Placas de indução e fornos', 'Máquinas de lavar roupa e loiça', 'Exaustores', 'Equipamentos comerciais e POS'],
     relatedEquipmentSlugs: ['placas-inducao', 'fornos-eletricos', 'exaustores', 'equipamentos-pos'],
     evaluatedProblems: [
@@ -168,6 +183,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Laboratório técnico equipado para diagnóstico electrónico preciso de equipamentos modernos.',
     description:
       'Equipamentos actuais dependem de electrónica digital e de potência sensível a variações da rede. Na Ama Tec realizamos medição com osciloscópio, análise térmica e recuperação de circuitos.',
+    defaultBannerImageUrl: '/src/assets/images/hero_amatec_lab_1796190587336.jpg',
+    defaultVideoCategories: ['Electrónica & Placas', 'Reparações & Bancada'],
+    matchKeywords: ['electrónic', 'circuito', 'fonte', 'osciloscópio', 'estabilizador', 'sinal'],
     coveredEquipments: ['Televisores', 'Sistemas electrónicos de controlo', 'Estabilizadores e fontes', 'Electrónica comercial'],
     relatedEquipmentSlugs: ['sistemas-eletronicos', 'televisores', 'perifericos', 'impressoras-termicas'],
     evaluatedProblems: [
@@ -203,6 +221,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Recuperação técnica ao nível de componente para placas electrónicas domésticas e industriais.',
     description:
       'Quando uma placa electrónica avaria, a substituição integral pode ser dispendiosa ou indisponível no mercado local. O nosso laboratório analisa trilhas, fontes chaveadas, drivers IGBT, relés e microcontroladores para avaliar a recuperação.',
+    defaultBannerImageUrl: '/src/assets/images/portfolio_pcb_repair_1796190590033.jpg',
+    defaultVideoCategories: ['Electrónica & Placas', 'Reparações & Bancada'],
+    matchKeywords: ['placa', 'pcb', 'inverter', 'smd', 'igbt', 'módulo', 'solda', 'microcontrolador'],
     coveredEquipments: ['Placas inverter de máquinas de lavar e ar condicionado', 'Placas de placas de indução', 'Módulos de comando e placas industriais'],
     relatedEquipmentSlugs: ['placas-eletronicas', 'modulos-comando', 'placas-inducao', 'eletronica-industrial'],
     evaluatedProblems: [
@@ -238,6 +259,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Diagnóstico e manutenção de painéis de comando, relés, contactores e lógica de controlo.',
     description:
       'Asseguramos o funcionamento fiável de sistemas de comando de máquinas comerciais e industriais, corrigindo falhas de accionamento, intertravamentos de segurança e sensores.',
+    defaultBannerImageUrl: '/src/assets/images/cat_electronics_pos_1796190588701.jpg',
+    defaultVideoCategories: ['Electrónica & Placas', 'Equipamentos Industriais'],
+    matchKeywords: ['comando', 'contactor', 'relé', 'sensor', 'controlo', 'quadro'],
     coveredEquipments: ['Sistemas de comando e controlo', 'Módulos de comando', 'Quadros de máquinas de lavandaria e cozinha'],
     relatedEquipmentSlugs: ['sistemas-comando', 'modulos-comando', 'lavandaria-industrial'],
     evaluatedProblems: [
@@ -272,6 +296,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Suporte técnico dedicado para unidades industriais, hotelaria, saúde e restauração.',
     description:
       'Equipamentos industriais exigem resposta técnica disciplinada, conhecimento de potência trifásica, automação e mecânica robusta. Acompanhamos clientes empresariais desde o diagnóstico no local até à Ordem de Serviço concluída.',
+    defaultBannerImageUrl: '/src/assets/images/cat_industrial_kitchen_1796190588884.jpg',
+    defaultVideoCategories: ['Equipamentos Industriais', 'Reparações & Bancada'],
+    matchKeywords: ['industrial', 'trifásic', 'cozinha', 'lavandaria', 'inversor', 'hotel', 'padaria'],
     coveredEquipments: ['Cozinha industrial', 'Fornos e fogões industriais', 'Lavandaria e secadoras industriais', 'Electrónica industrial'],
     relatedEquipmentSlugs: ['cozinha-industrial', 'fornos-industriais', 'maquinas-lavar-industrial', 'eletronica-industrial'],
     evaluatedProblems: [
@@ -307,6 +334,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Preparação eléctrica segura para alimentação de equipamentos domésticos, comerciais e industriais.',
     description:
       'Executamos adequação de circuitos dedicados, quadros de protecção, disjuntores diferenciais e sistemas de protecção contra sobretensões para garantir que os equipamentos operam dentro das especificações.',
+    defaultBannerImageUrl: '/src/assets/images/about_amatec_workshop_1796190589840.jpg',
+    defaultVideoCategories: ['Dicas & Segurança', 'Equipamentos Industriais'],
+    matchKeywords: ['eléctric', 'disjuntor', 'quadro', 'protecção', 'cabo', 'terra', 'tensão'],
     coveredEquipments: ['Quadros de protecção para cozinhas e lavandarias', 'Circuitos dedicados para fornos e placas de indução', 'Protecção de sistemas POS e informática'],
     relatedEquipmentSlugs: ['sistemas-comando', 'placas-inducao', 'fornos-industriais', 'sistemas-eletronicos'],
     evaluatedProblems: [
@@ -340,6 +370,9 @@ export const SERVICES_CATALOG: ServicePageData[] = [
     intro: 'Continuidade operacional para lojas, farmácias, supermercados e escritórios.',
     description:
       'Prestamos assistência técnica a computadores corporativos, periféricos, balanças comerciais, impressoras térmicas, leitores de código de barras e terminais POS, mantendo o seu ponto de venda funcional.',
+    defaultBannerImageUrl: '/src/assets/images/cat_electronics_pos_1796190588701.jpg',
+    defaultVideoCategories: ['Informática & POS', 'Reparações & Bancada'],
+    matchKeywords: ['informátic', 'computador', 'pos', 'impressora', 'térmic', 'balança', 'leitor'],
     coveredEquipments: ['Computadores e periféricos', 'Balanças comerciais', 'Impressoras térmicas', 'Leitores e equipamentos POS'],
     relatedEquipmentSlugs: ['computadores', 'equipamentos-pos', 'impressoras-termicas', 'balancas'],
     evaluatedProblems: [

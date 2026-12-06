@@ -14,7 +14,7 @@ export type ErpStatus =
 
 export interface AuditLogRecord {
   id?: string;
-  entityType: 'portfolio' | 'blog' | 'settings' | 'video';
+  entityType: 'portfolio' | 'blog' | 'settings' | 'video' | 'job';
   entityId: string;
   action: string;
   actorUid: string;
@@ -27,6 +27,7 @@ export interface PortfolioItemRecord {
   id?: string;
   equipmentName: string;
   brand?: string;
+  serviceSlug?: string;
   problemIdentified: string;
   interventionExecuted: string;
   resultSummary: string;
@@ -90,7 +91,9 @@ export interface VideoGalleryItemRecord {
   youtubeUrl: string;
   youtubeId: string;
   category: string;
+  serviceSlug?: string;
   socialPlatform: VideoSocialPlatform;
+  socialPostUrl?: string;
   description?: string;
   publishedDate: string;
   published: boolean;
@@ -118,6 +121,7 @@ export interface SiteSettingsRecord {
   catIndustrialImageUrl?: string;
   catElectronicsImageUrl?: string;
   equipmentImagesJson?: string;
+  serviceBannersJson?: string;
   logoUrl?: string;
   logoFooterUrl?: string;
   youtubeUrl?: string;
@@ -176,3 +180,141 @@ export interface ServerMetricsSnapshot {
   recentSources: Record<string, number>;
   pendingIntakeCount: number;
 }
+
+export type CareerOpportunityType =
+  | 'emprego'
+  | 'estagio-curricular'
+  | 'estagio-profissional'
+  | 'candidatura-espontanea';
+
+export type CareerWorkSchedule =
+  | 'tempo-integral'
+  | 'tempo-parcial'
+  | 'flexivel'
+  | 'estagio';
+
+export type CareerJobStatus = 'rascunho' | 'aberta' | 'pausada' | 'encerrada';
+
+export type CandidateApplicationStatus =
+  | 'Candidatura recebida'
+  | 'Em triagem'
+  | 'Avaliação técnica'
+  | 'Entrevista agendada'
+  | 'Selecionado'
+  | 'Banco de talentos'
+  | 'Não selecionado';
+
+export interface JobPostingRecord {
+  id?: string;
+  slug: string;
+  code: string;
+  title: string;
+  department: string;
+  opportunityType: CareerOpportunityType;
+  workSchedule: CareerWorkSchedule;
+  location: string;
+  educationLevel: string;
+  experienceLevel: string;
+  description: string;
+  responsibilities: string[];
+  requirements: string[];
+  technicalSkills?: string[];
+  behavioralSkills?: string[];
+  requiredDocuments?: string[];
+  headcount: number;
+  remunerationNote?: string;
+  closingDate: string;
+  publishedAt?: string;
+  shareHashtags?: string;
+  ogImageUrl?: string;
+  status: CareerJobStatus;
+  published: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CareerExperienceEntry {
+  company: string;
+  role: string;
+  period: string;
+  activities: string;
+}
+
+export interface CareerDocumentAttachment {
+  docId: string;
+  kind: 'cv' | 'certificado' | 'carta' | 'declaracao' | 'outro';
+  originalFilename: string;
+  mimeType: string;
+  size: number;
+  uploadedAtIso: string;
+}
+
+export interface CareerApplicationRecord {
+  id: string;
+  applicationCode: string;
+  idempotencyKey: string;
+  applicationKind: CareerOpportunityType;
+  jobId?: string;
+  jobSlug?: string;
+  jobCode?: string;
+  jobTitle?: string;
+  interestArea: string;
+  channelSource: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  whatsapp: string;
+  province: string;
+  municipality: string;
+  neighborhood?: string;
+  linkedinOrPortfolio?: string;
+  educationLevel: string;
+  courseOrField: string;
+  institution: string;
+  graduationStatus: 'concluido' | 'a-frequentar' | 'interrompido';
+  graduationYear?: string;
+  noPriorExperience: boolean;
+  experiences: CareerExperienceEntry[];
+  technicalSkills: string[];
+  behavioralSkills: string[];
+  toolsAndSoftware?: string;
+  availability: string;
+  motivationalSummary?: string;
+  documents: CareerDocumentAttachment[];
+  applicationConsentAccepted: boolean;
+  talentPoolConsentAccepted: boolean;
+  status: CandidateApplicationStatus;
+  nextStepNote: string;
+  candidateMessages: {
+    id: string;
+    message: string;
+    createdAtIso: string;
+    authorLabel: string;
+  }[];
+  createdAtIso: string;
+  updatedAtIso: string;
+  syncedToErp?: boolean;
+  erpCandidateId?: string;
+  erpApplicationId?: string;
+  erpInternshipId?: string;
+  erpAttempts?: number;
+  erpLastError?: string;
+}
+
+export interface PublicCandidateStatusView {
+  applicationCode: string;
+  applicationKind: CareerOpportunityType;
+  jobTitle: string;
+  interestArea: string;
+  submittedAtIso: string;
+  updatedAtIso: string;
+  status: CandidateApplicationStatus;
+  nextStepNote: string;
+  candidateMessages: {
+    id: string;
+    message: string;
+    createdAtIso: string;
+    authorLabel: string;
+  }[];
+}
+

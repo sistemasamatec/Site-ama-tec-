@@ -8,4 +8,5 @@ coverage/
 !.env.example
 .erp_runtime_store.json
 .erp_uploads/
+.careers_private_docs/
 .gmp_cache/

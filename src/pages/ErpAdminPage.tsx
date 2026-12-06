@@ -23,10 +23,17 @@ import {
   Share2,
   MapPin,
   Navigation,
+  AlertCircle,
 } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { ImagePickerField, type GalleryImageOption } from '../components/ImagePickerField';
 import { LocationMap } from '../components/LocationMap';
+import {
+  ActionSaveButton,
+  InlineActionBanner,
+  useActionFeedbackRegistry,
+} from '../components/ActionFeedback';
+import { formatAdminErrorMessage } from '../lib/adminFeedback';
 import {
   AdminDashboardSkeleton,
   ClientRowsSkeleton,
@@ -35,6 +42,7 @@ import { useAppContext } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import { signInWithGoogle, signOutUser } from '../lib/firebase';
 import { EQUIPMENT_CATALOG } from '../data/catalog';
+import { findServiceBySlug, SERVICES_CATALOG } from '../data/services';
 import {
   extractYouTubeVideoId,
   getYouTubeThumbnailUrl,
@@ -42,10 +50,12 @@ import {
   isSafeImageUrl,
   parseEquipmentImagesMap,
   parseGoogleMapsUrl,
+  parseServiceBannersMap,
   safeExternalHref,
   safeGoogleMapsHref,
   uploadAdminImageFile,
 } from '../lib/mediaHelpers';
+import { AdminCareersHrTab } from '../components/careers/AdminCareersHrTab';
 import {
   deleteAdminUser,
   deleteBlogPostAdmin,
@@ -59,6 +69,7 @@ import {
   subscribeAdminsList,
   subscribeAuditLogsAdmin,
   subscribePublicBlog,
+  subscribePublicJobPostings,
   subscribePublicPortfolio,
   subscribePublicVideoGallery,
   toggleBlogPublishAdmin,
@@ -83,6 +94,7 @@ import type {
   BlogCategory,
   BlogPostRecord,
   ContactMessageRecord,
+  JobPostingRecord,
   PortfolioItemRecord,
   ServerMetricsSnapshot,
   SiteSettingsRecord,
@@ -94,6 +106,7 @@ const DEFAULT_ERP_PORTAL_URL = 'https://sistema-ama-tec.vercel.app';
 
 type AdminTab =
   | 'messages'
+  | 'careers_hr'
   | 'content'
   | 'youtube_videos'
   | 'google_maps'
@@ -109,6 +122,7 @@ export function ErpAdminPage() {
     const q = searchParams.get('aba') || searchParams.get('tab');
     const valid: AdminTab[] = [
       'messages',
+      'careers_hr',
       'content',
       'youtube_videos',
       'google_maps',
@@ -138,13 +152,70 @@ export function ErpAdminPage() {
   const [portfolioItems, setPortfolioItems] = useState<PortfolioItemRecord[]>([]);
   const [blogPosts, setBlogPosts] = useState<BlogPostRecord[]>([]);
   const [videoItems, setVideoItems] = useState<VideoGalleryItemRecord[]>([]);
+  const [jobPostings, setJobPostings] = useState<JobPostingRecord[]>([]);
   const [contactMessages, setContactMessages] = useState<ContactMessageRecord[]>([]);
   const [metrics, setMetrics] = useState<ServerMetricsSnapshot | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const {
+    savingKey,
+    inlineMap,
+    startAction,
+    markSuccess,
+    markError,
+    clearInline,
+    getButtonStatus,
+  } = useActionFeedbackRegistry();
+
+  const notifySuccess = useCallback(
+    (
+      message: string,
+      options?: { toastTitle?: string; actionKey?: string; inlineKey?: string; skipToast?: boolean }
+    ) => {
+      setFeedback({ type: 'success', message });
+      if (options?.actionKey) {
+        markSuccess(options.actionKey, message, options.inlineKey ?? options.actionKey);
+      }
+      if (!options?.skipToast) {
+        showToast({
+          variant: 'success',
+          title: options?.toastTitle || 'Alteração guardada',
+          description: message,
+        });
+      }
+    },
+    [markSuccess, showToast]
+  );
+
+  const notifyError = useCallback(
+    (
+      err: unknown,
+      fallbackMessage: string,
+      options?: { toastTitle?: string; actionKey?: string; inlineKey?: string; skipToast?: boolean }
+    ) => {
+      const message = formatAdminErrorMessage(err, fallbackMessage);
+      setFeedback({ type: 'error', message });
+      if (options?.actionKey) {
+        markError(options.actionKey, message, options.inlineKey ?? options.actionKey);
+      }
+      if (!options?.skipToast) {
+        showToast({
+          variant: 'error',
+          title: options?.toastTitle || 'Não foi possível concluir',
+          description: message,
+        });
+      }
+      return message;
+    },
+    [markError, showToast]
+  );
 
   // New Portfolio form
   const [pfEquip, setPfEquip] = useState('');
   const [pfBrand, setPfBrand] = useState('');
+  const [pfServiceSlug, setPfServiceSlug] = useState('');
   const [pfProblem, setPfProblem] = useState('');
   const [pfIntervention, setPfIntervention] = useState('');
   const [pfResult, setPfResult] = useState('');
@@ -166,18 +237,24 @@ export function ErpAdminPage() {
   const [vidTitle, setVidTitle] = useState('');
   const [vidUrl, setVidUrl] = useState('');
   const [vidCategory, setVidCategory] = useState<string>(VIDEO_CATEGORIES[0]);
+  const [vidServiceSlug, setVidServiceSlug] = useState('');
   const [vidPlatform, setVidPlatform] = useState<VideoSocialPlatform>('YouTube');
+  const [vidSocialPostUrl, setVidSocialPostUrl] = useState('');
   const [vidDate, setVidDate] = useState(() => new Date().toISOString().slice(0, 7));
   const [vidDescription, setVidDescription] = useState('');
   const [editingVideo, setEditingVideo] = useState<VideoGalleryItemRecord | null>(null);
   const [vidError, setVidError] = useState<string | null>(null);
   const [savingVideo, setSavingVideo] = useState(false);
 
-  // Media gallery & equipment image override
+  // Media gallery, equipment & service banner overrides
   const [uploadedFiles, setUploadedFiles] = useState<{ filename: string; url: string; size: number }[]>([]);
   const [builtInImages, setBuiltInImages] = useState<GalleryImageOption[]>([]);
   const [selectedEquipSlug, setSelectedEquipSlug] = useState(EQUIPMENT_CATALOG[0]?.slug || 'televisores');
   const [equipOverrideUrl, setEquipOverrideUrl] = useState('');
+  const [selectedServiceSlug, setSelectedServiceSlug] = useState(
+    SERVICES_CATALOG[0]?.slug || 'reparacao-electrodomesticos'
+  );
+  const [serviceBannerOverrideUrl, setServiceBannerOverrideUrl] = useState('');
 
   // New Admin user form
   const [newAdminUid, setNewAdminUid] = useState('');
@@ -212,6 +289,18 @@ export function ErpAdminPage() {
     const eq = EQUIPMENT_CATALOG.find((e) => e.slug === selectedEquipSlug);
     setEquipOverrideUrl(equipmentImagesMap[selectedEquipSlug] || eq?.imageUrl || '');
   }, [selectedEquipSlug, equipmentImagesMap]);
+
+  const serviceBannersMap = useMemo(
+    () => parseServiceBannersMap(cfg.serviceBannersJson),
+    [cfg.serviceBannersJson]
+  );
+
+  useEffect(() => {
+    const svc = SERVICES_CATALOG.find((s) => s.slug === selectedServiceSlug);
+    setServiceBannerOverrideUrl(
+      serviceBannersMap[selectedServiceSlug] || svc?.defaultBannerImageUrl || ''
+    );
+  }, [selectedServiceSlug, serviceBannersMap]);
 
   const loadServerData = useCallback(async () => {
     if (!user) return;
@@ -251,6 +340,7 @@ export function ErpAdminPage() {
     const u5 = subscribePublicBlog(setBlogPosts, true);
     const u7 = subscribeAdminsList(setAdminsList);
     const u8 = subscribePublicVideoGallery(setVideoItems, true);
+    const u9 = subscribePublicJobPostings(setJobPostings, true);
     void loadServerData();
     return () => {
       u3();
@@ -258,13 +348,33 @@ export function ErpAdminPage() {
       u5();
       u7();
       u8();
+      u9();
     };
   }, [authReady, user, isAdmin, loadServerData]);
 
-  // Keep dynamic sitemap in sync with published blog articles
+  // Keep dynamic sitemap and SSR metadata in sync with published blog articles & job postings
   useEffect(() => {
     if (!authReady || !user || !isAdmin) return;
     const slugs = blogPosts.filter((p) => p.published && p.slug).map((p) => p.slug);
+    const publishedJobs = jobPostings.map((j) => ({
+      id: j.id,
+      slug: j.slug,
+      code: j.code,
+      title: j.title,
+      department: j.department,
+      opportunityType: j.opportunityType,
+      workSchedule: j.workSchedule,
+      location: j.location,
+      educationLevel: j.educationLevel,
+      experienceLevel: j.experienceLevel,
+      description: j.description,
+      headcount: j.headcount,
+      closingDate: j.closingDate,
+      publishedAt: j.publishedAt,
+      ogImageUrl: j.ogImageUrl,
+      status: j.status,
+      published: j.published,
+    }));
     void (async () => {
       try {
         const token = await user.getIdToken();
@@ -274,13 +384,13 @@ export function ErpAdminPage() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ blogSlugs: slugs }),
+          body: JSON.stringify({ blogSlugs: slugs, publishedJobs }),
         });
       } catch {
         // Non-blocking
       }
     })();
-  }, [authReady, user, isAdmin, blogPosts]);
+  }, [authReady, user, isAdmin, blogPosts, jobPostings]);
 
   const handleGoogleAdminLogin = async () => {
     if (authCooldownSec > 0) return;
@@ -344,21 +454,22 @@ export function ErpAdminPage() {
     a.download = `amatec-cms-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setFeedback('Backup completo do CMS do site transferido para o seu computador.');
-    showToast({ title: 'Backup do site transferido' });
+    notifySuccess('Backup completo do CMS do site transferido para o seu computador.', {
+      toastTitle: 'Backup do site transferido',
+    });
   };
 
   const handleDeleteContactMessage = (id: string) => {
     if (!user) return;
     const prevMessages = contactMessages;
     setContactMessages((prev) => prev.filter((m) => m.id !== id));
-    setFeedback(`Mensagem ${id} arquivada/removida.`);
+    setFeedback({ type: 'success', message: `Mensagem ${id} arquivada.` });
     showToast({
       title: `Mensagem ${id} arquivada`,
       undoLabel: 'Anular',
       onUndo: () => {
         setContactMessages(prevMessages);
-        setFeedback(`Arquivo da mensagem ${id} anulado.`);
+        setFeedback({ type: 'success', message: `Arquivo da mensagem ${id} anulado.` });
       },
       onCommit: async () => {
         try {
@@ -367,10 +478,12 @@ export function ErpAdminPage() {
             method: 'DELETE',
             headers: { Authorization: `Bearer ${token}` },
           });
-          if (!res.ok) throw new Error('Delete failed');
-        } catch {
+          if (!res.ok) throw new Error('Falha ao arquivar mensagem no servidor.');
+        } catch (err) {
           setContactMessages(prevMessages);
-          showToast({ variant: 'error', title: `Erro ao arquivar mensagem ${id}` });
+          notifyError(err, `Erro ao arquivar mensagem ${id}`, {
+            toastTitle: `Erro ao arquivar mensagem ${id}`,
+          });
         }
       },
     });
@@ -385,6 +498,10 @@ export function ErpAdminPage() {
     );
     try {
       await togglePortfolioPublishAdmin(itemId, nextPublished);
+      const statusMsg = nextPublished
+        ? `Trabalho "${item.equipmentName}" publicado no site.`
+        : `Trabalho "${item.equipmentName}" ocultado do site.`;
+      setFeedback({ type: 'success', message: statusMsg });
       showToast({
         title: nextPublished ? 'Trabalho publicado no site' : 'Trabalho ocultado do site',
         undoLabel: 'Anular',
@@ -395,11 +512,13 @@ export function ErpAdminPage() {
           await togglePortfolioPublishAdmin(itemId, !nextPublished);
         },
       });
-    } catch {
+    } catch (err) {
       setPortfolioItems((curr) =>
         curr.map((p) => (p.id === itemId ? { ...p, published: !nextPublished } : p))
       );
-      showToast({ variant: 'error', title: 'Erro ao alterar visibilidade' });
+      notifyError(err, 'Erro ao alterar visibilidade do item no portfólio.', {
+        toastTitle: 'Erro ao alterar visibilidade',
+      });
     }
   };
 
@@ -408,16 +527,22 @@ export function ErpAdminPage() {
     const itemId = item.id;
     const prev = portfolioItems;
     setPortfolioItems((curr) => curr.filter((p) => p.id !== itemId));
+    setFeedback({ type: 'success', message: `Item "${item.equipmentName}" eliminado do portfólio.` });
     showToast({
       title: `Item "${item.equipmentName}" eliminado`,
       undoLabel: 'Anular',
-      onUndo: () => setPortfolioItems(prev),
+      onUndo: () => {
+        setPortfolioItems(prev);
+        setFeedback({ type: 'success', message: `Eliminação de "${item.equipmentName}" anulada.` });
+      },
       onCommit: async () => {
         try {
           await deletePortfolioItemAdmin(itemId);
-        } catch {
+        } catch (err) {
           setPortfolioItems(prev);
-          showToast({ variant: 'error', title: 'Erro ao eliminar item do portfólio' });
+          notifyError(err, 'Erro ao eliminar item do portfólio.', {
+            toastTitle: 'Erro ao eliminar item do portfólio',
+          });
         }
       },
     });
@@ -432,6 +557,10 @@ export function ErpAdminPage() {
     );
     try {
       await toggleBlogPublishAdmin(postId, nextPublished);
+      const statusMsg = nextPublished
+        ? `Artigo "${post.title}" publicado no blog.`
+        : `Artigo "${post.title}" ocultado do blog.`;
+      setFeedback({ type: 'success', message: statusMsg });
       showToast({
         title: nextPublished ? 'Artigo publicado no blog' : 'Artigo ocultado do blog',
         undoLabel: 'Anular',
@@ -442,11 +571,13 @@ export function ErpAdminPage() {
           await toggleBlogPublishAdmin(postId, !nextPublished);
         },
       });
-    } catch {
+    } catch (err) {
       setBlogPosts((curr) =>
         curr.map((b) => (b.id === postId ? { ...b, published: !nextPublished } : b))
       );
-      showToast({ variant: 'error', title: 'Erro ao alterar estado do artigo' });
+      notifyError(err, 'Erro ao alterar estado do artigo.', {
+        toastTitle: 'Erro ao alterar estado do artigo',
+      });
     }
   };
 
@@ -455,16 +586,22 @@ export function ErpAdminPage() {
     const postId = post.id;
     const prev = blogPosts;
     setBlogPosts((curr) => curr.filter((b) => b.id !== postId));
+    setFeedback({ type: 'success', message: `Artigo "${post.title}" eliminado.` });
     showToast({
       title: `Artigo "${post.title}" eliminado`,
       undoLabel: 'Anular',
-      onUndo: () => setBlogPosts(prev),
+      onUndo: () => {
+        setBlogPosts(prev);
+        setFeedback({ type: 'success', message: `Eliminação do artigo "${post.title}" anulada.` });
+      },
       onCommit: async () => {
         try {
           await deleteBlogPostAdmin(postId);
-        } catch {
+        } catch (err) {
           setBlogPosts(prev);
-          showToast({ variant: 'error', title: 'Erro ao eliminar artigo' });
+          notifyError(err, 'Erro ao eliminar artigo do blog.', {
+            toastTitle: 'Erro ao eliminar artigo',
+          });
         }
       },
     });
@@ -472,99 +609,165 @@ export function ErpAdminPage() {
 
   const handlePublishPortfolio = async (e: React.FormEvent) => {
     e.preventDefault();
-    await savePortfolioItemAdmin({
-      equipmentName: pfEquip,
-      brand: pfBrand,
-      problemIdentified: pfProblem,
-      interventionExecuted: pfIntervention,
-      resultSummary: pfResult,
-      serviceDate: pfDate,
-      imageUrl: pfImageUrl,
-      published: true,
-    });
-    setPfEquip('');
-    setPfBrand('');
-    setPfProblem('');
-    setPfIntervention('');
-    setPfResult('');
-    setFeedback('Trabalho publicado no portfólio sem PII.');
+    startAction('pf-publish');
+    try {
+      await savePortfolioItemAdmin({
+        equipmentName: pfEquip.trim(),
+        brand: pfBrand.trim(),
+        serviceSlug: pfServiceSlug,
+        problemIdentified: pfProblem.trim(),
+        interventionExecuted: pfIntervention.trim(),
+        resultSummary: pfResult.trim(),
+        serviceDate: pfDate.trim(),
+        imageUrl: pfImageUrl.trim(),
+        published: true,
+      });
+      setPfEquip('');
+      setPfBrand('');
+      setPfServiceSlug('');
+      setPfProblem('');
+      setPfIntervention('');
+      setPfResult('');
+      notifySuccess(
+        'Trabalho publicado no portfólio e associado à aba de serviço seleccionada.',
+        { toastTitle: 'Portfólio publicado', actionKey: 'pf-publish' }
+      );
+    } catch (err) {
+      notifyError(err, 'Não foi possível publicar o trabalho no portfólio.', {
+        toastTitle: 'Erro ao publicar portfólio',
+        actionKey: 'pf-publish',
+      });
+    }
   };
 
   const handleSaveEditingPortfolio = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPf?.id) return;
-    await updatePortfolioItemAdmin(editingPf.id, {
-      equipmentName: editingPf.equipmentName,
-      brand: editingPf.brand,
-      problemIdentified: editingPf.problemIdentified,
-      interventionExecuted: editingPf.interventionExecuted,
-      resultSummary: editingPf.resultSummary,
-      serviceDate: editingPf.serviceDate,
-      imageUrl: editingPf.imageUrl,
-    });
-    setEditingPf(null);
-    setFeedback('Item do portfólio e imagem actualizados.');
+    startAction('pf-edit');
+    try {
+      await updatePortfolioItemAdmin(editingPf.id, {
+        equipmentName: editingPf.equipmentName.trim(),
+        brand: editingPf.brand,
+        serviceSlug: editingPf.serviceSlug || '',
+        problemIdentified: editingPf.problemIdentified,
+        interventionExecuted: editingPf.interventionExecuted,
+        resultSummary: editingPf.resultSummary,
+        serviceDate: editingPf.serviceDate,
+        imageUrl: editingPf.imageUrl,
+      });
+      const updatedName = editingPf.equipmentName;
+      setEditingPf(null);
+      notifySuccess(`Trabalho "${updatedName}" actualizado no portfólio.`, {
+        toastTitle: 'Portfólio actualizado',
+        actionKey: 'pf-edit',
+        inlineKey: 'pf-list',
+      });
+    } catch (err) {
+      notifyError(err, 'Não foi possível guardar as alterações do portfólio.', {
+        toastTitle: 'Erro ao actualizar portfólio',
+        actionKey: 'pf-edit',
+        inlineKey: 'pf-list',
+      });
+    }
   };
 
   const handleImportDefaultPortfolio = async () => {
-    for (const item of DEFAULT_PORTFOLIO_ITEMS) {
-      await savePortfolioItemAdmin({
-        id: item.id,
-        equipmentName: item.equipmentName,
-        brand: item.brand,
-        problemIdentified: item.problemIdentified,
-        interventionExecuted: item.interventionExecuted,
-        resultSummary: item.resultSummary,
-        serviceDate: item.serviceDate,
-        beforeNote: item.beforeNote,
-        afterNote: item.afterNote,
-        imageUrl: item.imageUrl,
-        published: true,
+    startAction('pf-import');
+    try {
+      for (const item of DEFAULT_PORTFOLIO_ITEMS) {
+        await savePortfolioItemAdmin({
+          id: item.id,
+          equipmentName: item.equipmentName,
+          brand: item.brand,
+          problemIdentified: item.problemIdentified,
+          interventionExecuted: item.interventionExecuted,
+          resultSummary: item.resultSummary,
+          serviceDate: item.serviceDate,
+          beforeNote: item.beforeNote,
+          afterNote: item.afterNote,
+          imageUrl: item.imageUrl,
+          published: true,
+        });
+      }
+      notifySuccess('Exemplos base importados para o Portfólio editável no Firestore.', {
+        toastTitle: 'Exemplos importados',
+        actionKey: 'pf-import',
+        inlineKey: 'pf-publish',
+      });
+    } catch (err) {
+      notifyError(err, 'Erro ao importar os exemplos base do portfólio.', {
+        toastTitle: 'Erro ao importar exemplos',
+        actionKey: 'pf-import',
+        inlineKey: 'pf-publish',
       });
     }
-    setFeedback('Exemplos base importados para o Portfólio editável no Firestore.');
   };
 
   const handlePublishBlog = async (e: React.FormEvent) => {
     e.preventDefault();
-    const safeSlug =
-      blogSlug.trim() ||
-      blogTitle
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-    await saveBlogPostAdmin({
-      slug: safeSlug,
-      title: blogTitle,
-      category: blogCat,
-      excerpt: blogExcerpt,
-      content: blogContent,
-      authorName: user?.displayName || 'Equipa Técnica Ama Tec',
-      imageUrl: blogImageUrl,
-      published: true,
-    });
-    setBlogTitle('');
-    setBlogSlug('');
-    setBlogExcerpt('');
-    setBlogContent('');
-    setFeedback('Artigo publicado no blog técnico.');
+    startAction('blog-publish');
+    try {
+      const safeSlug =
+        blogSlug.trim() ||
+        blogTitle
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '');
+      await saveBlogPostAdmin({
+        slug: safeSlug,
+        title: blogTitle.trim(),
+        category: blogCat,
+        excerpt: blogExcerpt.trim(),
+        content: blogContent.trim(),
+        authorName: user?.displayName || 'Equipa Técnica Ama Tec',
+        imageUrl: blogImageUrl.trim(),
+        published: true,
+      });
+      setBlogTitle('');
+      setBlogSlug('');
+      setBlogExcerpt('');
+      setBlogContent('');
+      notifySuccess('Artigo publicado no blog técnico.', {
+        toastTitle: 'Artigo publicado',
+        actionKey: 'blog-publish',
+      });
+    } catch (err) {
+      notifyError(err, 'Não foi possível publicar o artigo no blog.', {
+        toastTitle: 'Erro ao publicar artigo',
+        actionKey: 'blog-publish',
+      });
+    }
   };
 
   const handleSaveEditingBlog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPost?.id) return;
-    await updateBlogPostAdmin(editingPost.id, {
-      title: editingPost.title,
-      slug: editingPost.slug,
-      category: editingPost.category,
-      excerpt: editingPost.excerpt,
-      content: editingPost.content,
-      imageUrl: editingPost.imageUrl,
-    });
-    setEditingPost(null);
-    setFeedback('Artigo e imagens do blog actualizados.');
+    startAction('blog-edit');
+    try {
+      await updateBlogPostAdmin(editingPost.id, {
+        title: editingPost.title.trim(),
+        slug: editingPost.slug,
+        category: editingPost.category,
+        excerpt: editingPost.excerpt,
+        content: editingPost.content,
+        imageUrl: editingPost.imageUrl,
+      });
+      const updatedTitle = editingPost.title;
+      setEditingPost(null);
+      notifySuccess(`Artigo "${updatedTitle}" actualizado com sucesso.`, {
+        toastTitle: 'Artigo actualizado',
+        actionKey: 'blog-edit',
+        inlineKey: 'blog-list',
+      });
+    } catch (err) {
+      notifyError(err, 'Não foi possível guardar as alterações do artigo.', {
+        toastTitle: 'Erro ao actualizar artigo',
+        actionKey: 'blog-edit',
+        inlineKey: 'blog-list',
+      });
+    }
   };
 
   const handleInsertBlogInlineImage = async (
@@ -584,54 +787,117 @@ export function ErpAdminPage() {
         setEditingPost((prev) => (prev ? { ...prev, content: `${prev.content}${snippet}` } : prev));
       }
       await loadServerData();
-      setFeedback('Imagem carregada e inserida no corpo do artigo.');
+      notifySuccess('Imagem carregada e inserida no corpo do artigo.', {
+        toastTitle: 'Imagem inserida no texto',
+      });
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'Erro ao carregar imagem para o artigo.');
+      notifyError(err, 'Erro ao carregar imagem para o artigo.', {
+        toastTitle: 'Erro ao carregar imagem',
+      });
     } finally {
       setInlineImgUploading(false);
     }
   };
 
   const handleImportDefaultBlog = async () => {
-    for (const post of DEFAULT_BLOG_POSTS) {
-      await saveBlogPostAdmin({
-        id: post.id,
-        slug: post.slug,
-        title: post.title,
-        category: post.category,
-        excerpt: post.excerpt,
-        content: post.content,
-        authorName: post.authorName,
-        imageUrl: post.imageUrl,
-        published: true,
+    startAction('blog-import');
+    try {
+      for (const post of DEFAULT_BLOG_POSTS) {
+        await saveBlogPostAdmin({
+          id: post.id,
+          slug: post.slug,
+          title: post.title,
+          category: post.category,
+          excerpt: post.excerpt,
+          content: post.content,
+          authorName: post.authorName,
+          imageUrl: post.imageUrl,
+          published: true,
+        });
+      }
+      notifySuccess('Artigos iniciais importados para gestão no Firestore.', {
+        toastTitle: 'Artigos importados',
+        actionKey: 'blog-import',
+        inlineKey: 'blog-publish',
+      });
+    } catch (err) {
+      notifyError(err, 'Erro ao importar os artigos iniciais do blog.', {
+        toastTitle: 'Erro ao importar artigos',
+        actionKey: 'blog-import',
+        inlineKey: 'blog-publish',
       });
     }
-    setFeedback('Artigos iniciais importados para gestão no Firestore.');
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await saveSiteSettingsAdmin(cfg);
-    setFeedback('Configurações globais, imagens e textos do site actualizados em tempo real.');
+    startAction('settings-save');
+    try {
+      await saveSiteSettingsAdmin(cfg);
+      notifySuccess('Configurações globais, imagens e textos do site guardados e aplicados.', {
+        toastTitle: 'Configurações do site guardadas',
+        actionKey: 'settings-save',
+      });
+    } catch (err) {
+      notifyError(err, 'Não foi possível guardar as configurações globais do site.', {
+        toastTitle: 'Erro ao guardar configurações',
+        actionKey: 'settings-save',
+      });
+    }
   };
 
   const handleSaveLogo = async (e: React.FormEvent) => {
     e.preventDefault();
-    await saveSiteSettingsAdmin(cfg);
-    setFeedback('Logotipo original da empresa guardado e aplicado em todo o site.');
+    startAction('logo-save');
+    try {
+      await saveSiteSettingsAdmin(cfg);
+      notifySuccess('Logotipo original da empresa guardado e aplicado em todo o site.', {
+        toastTitle: 'Logotipo guardado',
+        actionKey: 'logo-save',
+      });
+    } catch (err) {
+      notifyError(err, 'Não foi possível guardar o logotipo da empresa.', {
+        toastTitle: 'Erro ao guardar logotipo',
+        actionKey: 'logo-save',
+      });
+    }
   };
 
   const handleResetLogo = async () => {
-    const nextCfg = { ...cfg, logoUrl: '', logoFooterUrl: '' };
-    setCfg(nextCfg);
-    await saveSiteSettingsAdmin(nextCfg);
-    setFeedback('Logotipo removido. O site voltou a exibir a marca em texto padrão (Ama Tec).');
+    startAction('logo-reset');
+    try {
+      const nextCfg = { ...cfg, logoUrl: '', logoFooterUrl: '' };
+      await saveSiteSettingsAdmin(nextCfg);
+      setCfg(nextCfg);
+      notifySuccess('Logotipo removido. O site voltou a exibir a marca em texto padrão (Ama Tec).', {
+        toastTitle: 'Logotipo reposto',
+        actionKey: 'logo-reset',
+        inlineKey: 'logo-save',
+      });
+    } catch (err) {
+      notifyError(err, 'Não foi possível repor o logotipo padrão.', {
+        toastTitle: 'Erro ao repor logotipo',
+        actionKey: 'logo-reset',
+        inlineKey: 'logo-save',
+      });
+    }
   };
 
   const handleSaveYoutubeChannels = async (e: React.FormEvent) => {
     e.preventDefault();
-    await saveSiteSettingsAdmin(cfg);
-    setFeedback('Canal oficial do YouTube e redes sociais guardados e sincronizados em todo o site.');
+    startAction('yt-channels');
+    try {
+      await saveSiteSettingsAdmin(cfg);
+      notifySuccess('Canal oficial do YouTube e redes sociais guardados e sincronizados em todo o site.', {
+        toastTitle: 'YouTube & Redes guardados',
+        actionKey: 'yt-channels',
+      });
+    } catch (err) {
+      notifyError(err, 'Não foi possível guardar os links de YouTube e redes sociais.', {
+        toastTitle: 'Erro ao guardar redes sociais',
+        actionKey: 'yt-channels',
+      });
+    }
   };
 
   const handleResolveGoogleMapsLink = async () => {
@@ -639,14 +905,17 @@ export function ErpAdminPage() {
     setMapsResolveError(null);
     const raw = (cfg.googleMapsUrl || '').trim();
     if (!raw) {
-      setMapsResolveError('Cole um link do Google Maps primeiro.');
+      const msg = 'Cole um link do Google Maps primeiro.';
+      setMapsResolveError(msg);
+      notifyError(msg, msg, { toastTitle: 'Link em falta', actionKey: 'maps-resolve', inlineKey: 'maps-save' });
       return;
     }
     const localSafe = safeGoogleMapsHref(raw);
     if (!localSafe) {
-      setMapsResolveError(
-        'Link inválido. Utilize um URL HTTPS do Google Maps (google.com/maps, maps.google.com ou maps.app.goo.gl).'
-      );
+      const msg =
+        'Link inválido. Utilize um URL HTTPS do Google Maps (google.com/maps, maps.google.com ou maps.app.goo.gl).';
+      setMapsResolveError(msg);
+      notifyError(msg, msg, { toastTitle: 'Link inválido', actionKey: 'maps-resolve', inlineKey: 'maps-save' });
       return;
     }
 
@@ -659,11 +928,16 @@ export function ErpAdminPage() {
         googleMapsLng: localParsed.coordinates!.lng,
         googleMapsLabel: prev.googleMapsLabel || localParsed.placeLabel || prev.googleMapsLabel,
       }));
-      setFeedback('Coordenadas extraídas directamente do link Google Maps.');
+      notifySuccess('Coordenadas extraídas directamente do link Google Maps. Clique em Guardar para publicar.', {
+        toastTitle: 'Coordenadas extraídas',
+        actionKey: 'maps-resolve',
+        inlineKey: 'maps-save',
+      });
       return;
     }
 
     setMapsResolveLoading(true);
+    startAction('maps-resolve');
     try {
       const token = await user.getIdToken();
       const res = await fetch('/api/maps/resolve', {
@@ -693,13 +967,23 @@ export function ErpAdminPage() {
           : {}),
         googleMapsLabel: prev.googleMapsLabel || parsed.placeLabel || prev.googleMapsLabel,
       }));
-      setFeedback(
+      notifySuccess(
         parsed.coordinates
-          ? `Link validado e coordenadas aplicadas (${parsed.coordinates.lat.toFixed(5)}, ${parsed.coordinates.lng.toFixed(5)}).`
-          : 'Link validado. Pode ajustar manualmente a latitude/longitude abaixo se necessário.'
+          ? `Link validado e coordenadas aplicadas (${parsed.coordinates.lat.toFixed(5)}, ${parsed.coordinates.lng.toFixed(5)}). Clique em Guardar para publicar.`
+          : 'Link validado. Pode ajustar manualmente a latitude/longitude abaixo se necessário.',
+        {
+          toastTitle: 'Link Google Maps validado',
+          actionKey: 'maps-resolve',
+          inlineKey: 'maps-save',
+        }
       );
     } catch (err) {
-      setMapsResolveError(err instanceof Error ? err.message : 'Erro ao resolver link do Google Maps.');
+      const msg = notifyError(err, 'Erro ao resolver link do Google Maps.', {
+        toastTitle: 'Erro ao validar link',
+        actionKey: 'maps-resolve',
+        inlineKey: 'maps-save',
+      });
+      setMapsResolveError(msg);
     } finally {
       setMapsResolveLoading(false);
     }
@@ -710,65 +994,80 @@ export function ErpAdminPage() {
     setMapsResolveError(null);
     const trimmedUrl = (cfg.googleMapsUrl || '').trim();
     if (trimmedUrl && !safeGoogleMapsHref(trimmedUrl)) {
-      setMapsResolveError(
-        'O link do Google Maps deve ser um endereço HTTPS oficial (google.com/maps, maps.google.com ou maps.app.goo.gl).'
-      );
+      const msg =
+        'O link do Google Maps deve ser um endereço HTTPS oficial (google.com/maps, maps.google.com ou maps.app.goo.gl).';
+      setMapsResolveError(msg);
+      notifyError(msg, msg, {
+        toastTitle: 'Link do Google Maps inválido',
+        actionKey: 'maps-save',
+      });
       return;
     }
 
-    let nextCfg = { ...cfg };
-    if (trimmedUrl) {
-      const localParsed = parseGoogleMapsUrl(trimmedUrl);
-      if (localParsed.isShortLink && user) {
-        try {
-          setMapsResolveLoading(true);
-          const token = await user.getIdToken();
-          const res = await fetch('/api/maps/resolve', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ url: localParsed.canonicalUrl || trimmedUrl }),
-          });
-          const data = (await res.json()) as {
-            ok?: boolean;
-            resolvedUrl?: string;
-            parsed?: ReturnType<typeof parseGoogleMapsUrl>;
-          };
-          if (res.ok && data.ok) {
-            const resolvedUrl = data.resolvedUrl || trimmedUrl;
-            const parsed = data.parsed || parseGoogleMapsUrl(resolvedUrl);
-            nextCfg = {
-              ...nextCfg,
-              googleMapsUrl: resolvedUrl,
-              ...(parsed.coordinates
-                ? { googleMapsLat: parsed.coordinates.lat, googleMapsLng: parsed.coordinates.lng }
-                : {}),
-              googleMapsLabel: nextCfg.googleMapsLabel || parsed.placeLabel || nextCfg.googleMapsLabel,
+    startAction('maps-save');
+    try {
+      let nextCfg = { ...cfg };
+      if (trimmedUrl) {
+        const localParsed = parseGoogleMapsUrl(trimmedUrl);
+        if (localParsed.isShortLink && user) {
+          try {
+            setMapsResolveLoading(true);
+            const token = await user.getIdToken();
+            const res = await fetch('/api/maps/resolve', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ url: localParsed.canonicalUrl || trimmedUrl }),
+            });
+            const data = (await res.json()) as {
+              ok?: boolean;
+              resolvedUrl?: string;
+              parsed?: ReturnType<typeof parseGoogleMapsUrl>;
             };
-            setCfg(nextCfg);
+            if (res.ok && data.ok) {
+              const resolvedUrl = data.resolvedUrl || trimmedUrl;
+              const parsed = data.parsed || parseGoogleMapsUrl(resolvedUrl);
+              nextCfg = {
+                ...nextCfg,
+                googleMapsUrl: resolvedUrl,
+                ...(parsed.coordinates
+                  ? { googleMapsLat: parsed.coordinates.lat, googleMapsLng: parsed.coordinates.lng }
+                  : {}),
+                googleMapsLabel: nextCfg.googleMapsLabel || parsed.placeLabel || nextCfg.googleMapsLabel,
+              };
+              setCfg(nextCfg);
+            }
+          } catch {
+            // Mantém o URL válido mesmo se a rede falhar na expansão
+          } finally {
+            setMapsResolveLoading(false);
           }
-        } catch {
-          // Mantém o URL válido mesmo se a rede falhar na expansão
-        } finally {
-          setMapsResolveLoading(false);
+        } else if (localParsed.coordinates) {
+          nextCfg = {
+            ...nextCfg,
+            googleMapsUrl: localParsed.canonicalUrl || trimmedUrl,
+            googleMapsLat: localParsed.coordinates.lat,
+            googleMapsLng: localParsed.coordinates.lng,
+            googleMapsLabel: nextCfg.googleMapsLabel || localParsed.placeLabel || nextCfg.googleMapsLabel,
+          };
+          setCfg(nextCfg);
         }
-      } else if (localParsed.coordinates) {
-        nextCfg = {
-          ...nextCfg,
-          googleMapsUrl: localParsed.canonicalUrl || trimmedUrl,
-          googleMapsLat: localParsed.coordinates.lat,
-          googleMapsLng: localParsed.coordinates.lng,
-          googleMapsLabel: nextCfg.googleMapsLabel || localParsed.placeLabel || nextCfg.googleMapsLabel,
-        };
-        setCfg(nextCfg);
       }
-    }
 
-    await saveSiteSettingsAdmin(nextCfg);
-    setFeedback('Link do Google Maps e localização guardados e aplicados em todo o site.');
-    showToast({ title: 'Localização Google Maps actualizada' });
+      await saveSiteSettingsAdmin(nextCfg);
+      notifySuccess('Link do Google Maps e localização guardados e aplicados em todo o site.', {
+        toastTitle: 'Localização Google Maps guardada',
+        actionKey: 'maps-save',
+      });
+    } catch (err) {
+      const msg = notifyError(err, 'Não foi possível guardar o link do Google Maps.', {
+        toastTitle: 'Erro ao guardar localização',
+        actionKey: 'maps-save',
+      });
+      setMapsResolveError(msg);
+    }
   };
 
   const handleSaveVideoItem = async (e: React.FormEvent) => {
@@ -776,26 +1075,47 @@ export function ErpAdminPage() {
     setVidError(null);
     const detectedId = extractYouTubeVideoId(vidUrl);
     if (!detectedId) {
-      setVidError('Link do YouTube inválido. Cole um URL completo como https://www.youtube.com/watch?v=... ou https://youtu.be/...');
+      const msg =
+        'Link do YouTube inválido. Cole um URL completo como https://www.youtube.com/watch?v=... ou https://youtu.be/...';
+      setVidError(msg);
+      notifyError(msg, msg, {
+        toastTitle: 'Link do YouTube inválido',
+        actionKey: 'video-create',
+        inlineKey: 'video-form',
+      });
       return;
     }
     setSavingVideo(true);
+    startAction('video-create');
     try {
       await saveVideoGalleryItemAdmin({
-        title: vidTitle,
-        youtubeUrl: vidUrl,
+        title: vidTitle.trim(),
+        youtubeUrl: vidUrl.trim(),
         category: vidCategory,
+        serviceSlug: vidServiceSlug,
         socialPlatform: vidPlatform,
-        description: vidDescription,
-        publishedDate: vidDate,
+        socialPostUrl: vidSocialPostUrl.trim(),
+        description: vidDescription.trim(),
+        publishedDate: vidDate.trim(),
         published: true,
       });
       setVidTitle('');
       setVidUrl('');
+      setVidServiceSlug('');
+      setVidSocialPostUrl('');
       setVidDescription('');
-      setFeedback('Vídeo do YouTube adicionado à Galeria de Vídeos.');
+      notifySuccess('Vídeo do YouTube adicionado à Galeria e à aba do serviço seleccionado.', {
+        toastTitle: 'Vídeo publicado na galeria',
+        actionKey: 'video-create',
+        inlineKey: 'video-form',
+      });
     } catch (err) {
-      setVidError(err instanceof Error ? err.message : 'Erro ao publicar vídeo.');
+      const msg = notifyError(err, 'Erro ao publicar vídeo na galeria.', {
+        toastTitle: 'Erro ao publicar vídeo',
+        actionKey: 'video-create',
+        inlineKey: 'video-form',
+      });
+      setVidError(msg);
     } finally {
       setSavingVideo(false);
     }
@@ -807,72 +1127,256 @@ export function ErpAdminPage() {
     setVidError(null);
     const detectedId = extractYouTubeVideoId(editingVideo.youtubeUrl);
     if (!detectedId) {
-      setVidError('O link do YouTube editado não é válido.');
+      const msg = 'O link do YouTube editado não é válido.';
+      setVidError(msg);
+      notifyError(msg, msg, {
+        toastTitle: 'Link do YouTube inválido',
+        actionKey: 'video-edit',
+        inlineKey: 'video-form',
+      });
       return;
     }
     setSavingVideo(true);
+    startAction('video-edit');
     try {
       await updateVideoGalleryItemAdmin(editingVideo.id, {
-        title: editingVideo.title,
-        youtubeUrl: editingVideo.youtubeUrl,
+        title: editingVideo.title.trim(),
+        youtubeUrl: editingVideo.youtubeUrl.trim(),
         category: editingVideo.category,
+        serviceSlug: editingVideo.serviceSlug || '',
         socialPlatform: editingVideo.socialPlatform,
+        socialPostUrl: editingVideo.socialPostUrl || '',
         description: editingVideo.description,
         publishedDate: editingVideo.publishedDate,
       });
       setEditingVideo(null);
-      setFeedback('Vídeo actualizado com sucesso na Galeria.');
+      notifySuccess('Vídeo actualizado com sucesso na Galeria.', {
+        toastTitle: 'Vídeo actualizado',
+        actionKey: 'video-edit',
+        inlineKey: 'video-form',
+      });
     } catch (err) {
-      setVidError(err instanceof Error ? err.message : 'Erro ao actualizar vídeo.');
+      const msg = notifyError(err, 'Erro ao actualizar vídeo.', {
+        toastTitle: 'Erro ao actualizar vídeo',
+        actionKey: 'video-edit',
+        inlineKey: 'video-form',
+      });
+      setVidError(msg);
     } finally {
       setSavingVideo(false);
     }
   };
 
-  const handleApplyEquipmentImage = async (reset = false) => {
-    const nextMap = { ...equipmentImagesMap };
-    if (reset) {
-      delete nextMap[selectedEquipSlug];
-    } else if (equipOverrideUrl.trim()) {
-      nextMap[selectedEquipSlug] = equipOverrideUrl.trim();
-    }
-    const nextJson = JSON.stringify(nextMap);
-    const nextCfg = { ...cfg, equipmentImagesJson: nextJson };
-    setCfg(nextCfg);
-    await saveSiteSettingsAdmin(nextCfg);
-    setFeedback(
-      reset
-        ? `Imagem de "${selectedEquipSlug}" reposta para o padrão.`
-        : `Imagem personalizada aplicada ao equipamento "${selectedEquipSlug}".`
+  const handleToggleVideoPublish = async (vid: VideoGalleryItemRecord) => {
+    if (!vid.id) return;
+    const vidId = vid.id;
+    const nextPublished = !vid.published;
+    setVideoItems((curr) =>
+      curr.map((v) => (v.id === vidId ? { ...v, published: nextPublished } : v))
     );
+    try {
+      await toggleVideoPublishAdmin(vidId, nextPublished);
+      setFeedback({
+        type: 'success',
+        message: nextPublished
+          ? `Vídeo "${vid.title}" publicado na galeria.`
+          : `Vídeo "${vid.title}" ocultado da galeria.`,
+      });
+      showToast({
+        title: nextPublished ? 'Vídeo publicado no site' : 'Vídeo ocultado do site',
+        undoLabel: 'Anular',
+        onUndo: async () => {
+          setVideoItems((curr) =>
+            curr.map((v) => (v.id === vidId ? { ...v, published: !nextPublished } : v))
+          );
+          await toggleVideoPublishAdmin(vidId, !nextPublished);
+        },
+      });
+    } catch (err) {
+      setVideoItems((curr) =>
+        curr.map((v) => (v.id === vidId ? { ...v, published: !nextPublished } : v))
+      );
+      notifyError(err, 'Erro ao alterar visibilidade do vídeo.', {
+        toastTitle: 'Erro ao actualizar vídeo',
+      });
+    }
+  };
+
+  const handleDeleteVideoItem = (vid: VideoGalleryItemRecord) => {
+    if (!vid.id) return;
+    const vidId = vid.id;
+    const prev = videoItems;
+    setVideoItems((curr) => curr.filter((v) => v.id !== vidId));
+    setFeedback({ type: 'success', message: `Vídeo "${vid.title}" eliminado da galeria.` });
+    showToast({
+      title: `Vídeo "${vid.title}" eliminado`,
+      undoLabel: 'Anular',
+      onUndo: () => {
+        setVideoItems(prev);
+        setFeedback({ type: 'success', message: `Eliminação do vídeo "${vid.title}" anulada.` });
+      },
+      onCommit: async () => {
+        try {
+          await deleteVideoGalleryItemAdmin(vidId);
+        } catch (err) {
+          setVideoItems(prev);
+          notifyError(err, 'Erro ao eliminar vídeo da galeria.', {
+            toastTitle: 'Erro ao eliminar vídeo',
+          });
+        }
+      },
+    });
+  };
+
+  const handleApplyEquipmentImage = async (reset = false) => {
+    const actionKey = reset ? 'equip-reset' : 'equip-apply';
+    startAction(actionKey);
+    try {
+      const nextMap = { ...equipmentImagesMap };
+      if (reset) {
+        delete nextMap[selectedEquipSlug];
+      } else if (equipOverrideUrl.trim()) {
+        nextMap[selectedEquipSlug] = equipOverrideUrl.trim();
+      } else {
+        throw new Error('Seleccione ou cole o endereço de uma imagem antes de aplicar.');
+      }
+      const nextJson = JSON.stringify(nextMap);
+      const nextCfg = { ...cfg, equipmentImagesJson: nextJson };
+      await saveSiteSettingsAdmin(nextCfg);
+      setCfg(nextCfg);
+      notifySuccess(
+        reset
+          ? `Imagem de "${selectedEquipSlug}" reposta para o padrão.`
+          : `Imagem personalizada aplicada ao equipamento "${selectedEquipSlug}".`,
+        {
+          toastTitle: reset ? 'Imagem padrão reposta' : 'Imagem aplicada ao equipamento',
+          actionKey,
+          inlineKey: 'equip-apply',
+        }
+      );
+    } catch (err) {
+      notifyError(err, 'Não foi possível guardar a imagem do equipamento.', {
+        toastTitle: 'Erro ao aplicar imagem',
+        actionKey,
+        inlineKey: 'equip-apply',
+      });
+    }
+  };
+
+  const handleApplyServiceBanner = async (reset = false) => {
+    const actionKey = reset ? 'banner-reset' : 'banner-apply';
+    startAction(actionKey);
+    try {
+      const nextMap = { ...serviceBannersMap };
+      if (reset) {
+        delete nextMap[selectedServiceSlug];
+      } else if (serviceBannerOverrideUrl.trim()) {
+        nextMap[selectedServiceSlug] = serviceBannerOverrideUrl.trim();
+      } else {
+        throw new Error('Seleccione ou cole o endereço da imagem do banner antes de aplicar.');
+      }
+      const nextJson = JSON.stringify(nextMap);
+      const nextCfg = { ...cfg, serviceBannersJson: nextJson };
+      await saveSiteSettingsAdmin(nextCfg);
+      setCfg(nextCfg);
+      notifySuccess(
+        reset
+          ? `Banner do serviço "${selectedServiceSlug}" reposto para o padrão.`
+          : `Banner principal aplicado à página do serviço "${selectedServiceSlug}".`,
+        {
+          toastTitle: reset ? 'Banner padrão reposto' : 'Banner do serviço guardado',
+          actionKey,
+          inlineKey: 'banner-apply',
+        }
+      );
+    } catch (err) {
+      notifyError(err, 'Não foi possível guardar o banner do serviço.', {
+        toastTitle: 'Erro ao aplicar banner',
+        actionKey,
+        inlineKey: 'banner-apply',
+      });
+    }
   };
 
   const handleDeleteUploadedImage = async (filename: string) => {
     if (!user) return;
-    const token = await user.getIdToken();
-    const res = await fetch(`/api/admin/uploads/${encodeURIComponent(filename)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/admin/uploads/${encodeURIComponent(filename)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errJson.error || 'Falha ao remover imagem da biblioteca.');
+      }
       await loadServerData();
-      setFeedback(`Imagem "${filename}" removida da biblioteca.`);
+      notifySuccess(`Imagem "${filename}" removida da biblioteca.`, {
+        toastTitle: 'Imagem removida',
+      });
+    } catch (err) {
+      notifyError(err, `Erro ao remover a imagem "${filename}".`, {
+        toastTitle: 'Erro ao remover imagem',
+      });
     }
   };
 
   const handleAddAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAdminUid.trim() || !newAdminEmail.trim() || !newAdminName.trim()) return;
-    await saveAdminUser({
-      uid: newAdminUid.trim(),
-      email: newAdminEmail.trim(),
-      name: newAdminName.trim(),
-      role: newAdminRole,
+    if (!newAdminUid.trim() || !newAdminEmail.trim() || !newAdminName.trim()) {
+      notifyError(
+        'Preencha o UID Firebase, o email Google e o nome do membro.',
+        'Campos obrigatórios em falta.',
+        { toastTitle: 'Campos em falta', actionKey: 'admin-add' }
+      );
+      return;
+    }
+    startAction('admin-add');
+    try {
+      await saveAdminUser({
+        uid: newAdminUid.trim(),
+        email: newAdminEmail.trim(),
+        name: newAdminName.trim(),
+        role: newAdminRole,
+      });
+      const addedName = newAdminName.trim();
+      setNewAdminUid('');
+      setNewAdminEmail('');
+      setNewAdminName('');
+      notifySuccess(`Membro "${addedName}" adicionado à equipa administrativa com sucesso.`, {
+        toastTitle: 'Membro adicionado',
+        actionKey: 'admin-add',
+      });
+    } catch (err) {
+      notifyError(err, 'Não foi possível adicionar o membro administrativo.', {
+        toastTitle: 'Erro ao adicionar membro',
+        actionKey: 'admin-add',
+      });
+    }
+  };
+
+  const handleDeleteAdminUser = (adm: AdminUserRecord) => {
+    const prev = adminsList;
+    setAdminsList((curr) => curr.filter((a) => a.uid !== adm.uid));
+    setFeedback({ type: 'success', message: `Acesso de "${adm.name}" revogado.` });
+    showToast({
+      title: `Acesso de "${adm.name}" revogado`,
+      undoLabel: 'Anular',
+      onUndo: () => {
+        setAdminsList(prev);
+        setFeedback({ type: 'success', message: `Revogação de "${adm.name}" anulada.` });
+      },
+      onCommit: async () => {
+        try {
+          await deleteAdminUser(adm.uid);
+        } catch (err) {
+          setAdminsList(prev);
+          notifyError(err, `Erro ao revogar acesso de "${adm.name}".`, {
+            toastTitle: 'Erro ao revogar acesso',
+          });
+        }
+      },
     });
-    setNewAdminUid('');
-    setNewAdminEmail('');
-    setNewAdminName('');
-    setFeedback('Membro da equipa administrativa adicionado com sucesso.');
   };
 
   if (!authReady) {
@@ -1050,15 +1554,29 @@ export function ErpAdminPage() {
 
       <section className="max-w-[1300px] mx-auto px-4 sm:px-6 py-8 space-y-6">
         {feedback && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2">
+          <div
+            role="status"
+            aria-live="polite"
+            className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+              feedback.type === 'error'
+                ? 'bg-red-50 border-red-300 text-red-900'
+                : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+            }`}
+          >
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{feedback}</span>
+              {feedback.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 text-red-700 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              )}
+              <span>{feedback.message}</span>
             </div>
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="text-emerald-700 hover:underline text-[11px]"
+              className={`hover:underline text-[11px] cursor-pointer ${
+                feedback.type === 'error' ? 'text-red-700' : 'text-emerald-700'
+              }`}
             >
               Fechar
             </button>
@@ -1068,6 +1586,7 @@ export function ErpAdminPage() {
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 p-1.5 rounded-xl w-fit">
           {[
             { id: 'messages' as const, label: `Mensagens & ERP (${contactMessages.length})` },
+            { id: 'careers_hr' as const, label: `Carreiras & RH (${jobPostings.length})` },
             { id: 'content' as const, label: 'Blog & Portfólio' },
             { id: 'youtube_videos' as const, label: `YouTube & Vídeos (${videoItems.length})` },
             { id: 'google_maps' as const, label: 'Google Maps & Localização' },
@@ -1087,6 +1606,20 @@ export function ErpAdminPage() {
             </button>
           ))}
         </div>
+
+        {tab === 'careers_hr' && user && (
+          <AdminCareersHrTab
+            user={user}
+            jobPostings={jobPostings}
+            onFeedback={(msg, variant = 'success') => {
+              if (variant === 'error') {
+                notifyError(msg, msg, { toastTitle: 'Erro em Carreiras & RH' });
+              } else {
+                notifySuccess(msg, { toastTitle: 'Carreiras & RH actualizado' });
+              }
+            }}
+          />
+        )}
 
         {tab === 'messages' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -1184,10 +1717,11 @@ export function ErpAdminPage() {
                   {portfolioItems.length === 0 && (
                     <button
                       type="button"
+                      disabled={savingKey === 'pf-import'}
                       onClick={() => void handleImportDefaultPortfolio()}
-                      className="text-xs font-semibold text-[#123E68] underline"
+                      className="text-xs font-semibold text-[#123E68] underline disabled:opacity-60 cursor-pointer"
                     >
-                      Importar exemplos base
+                      {savingKey === 'pf-import' ? 'A importar...' : 'Importar exemplos base'}
                     </button>
                   )}
                 </div>
@@ -1218,6 +1752,23 @@ export function ErpAdminPage() {
                     onChange={(e) => setPfDate(e.target.value)}
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Serviço associado (opcional — exibe na aba Imagens do serviço)
+                  </label>
+                  <select
+                    value={pfServiceSlug}
+                    onChange={(e) => setPfServiceSlug(e.target.value)}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="">Geral / Detecção automática por palavra-chave</option>
+                    {SERVICES_CATALOG.map((svc) => (
+                      <option key={svc.slug} value={svc.slug}>
+                        {svc.number}. {svc.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <textarea
                   required
@@ -1253,12 +1804,17 @@ export function ErpAdminPage() {
                     onUploaded={() => void loadServerData()}
                   />
                 )}
-                <button
-                  type="submit"
-                  className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"
-                >
-                  Aprovar e publicar no portfólio
-                </button>
+                <InlineActionBanner
+                  status={inlineMap['pf-publish']}
+                  onDismiss={() => clearInline('pf-publish')}
+                />
+                <ActionSaveButton
+                  status={getButtonStatus('pf-publish')}
+                  idleLabel="Aprovar e publicar no portfólio"
+                  savingLabel="A publicar..."
+                  successLabel="Publicado!"
+                  className="px-4 py-2.5 text-xs"
+                />
               </form>
 
               <form
@@ -1272,10 +1828,11 @@ export function ErpAdminPage() {
                   {blogPosts.length === 0 && (
                     <button
                       type="button"
+                      disabled={savingKey === 'blog-import'}
                       onClick={() => void handleImportDefaultBlog()}
-                      className="text-xs font-semibold text-[#123E68] underline"
+                      className="text-xs font-semibold text-[#123E68] underline disabled:opacity-60 cursor-pointer"
                     >
-                      Importar artigos iniciais
+                      {savingKey === 'blog-import' ? 'A importar...' : 'Importar artigos iniciais'}
                     </button>
                   )}
                 </div>
@@ -1355,12 +1912,17 @@ export function ErpAdminPage() {
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
                   />
                 </div>
-                <button
-                  type="submit"
-                  className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"
-                >
-                  Publicar artigo
-                </button>
+                <InlineActionBanner
+                  status={inlineMap['blog-publish']}
+                  onDismiss={() => clearInline('blog-publish')}
+                />
+                <ActionSaveButton
+                  status={getButtonStatus('blog-publish')}
+                  idleLabel="Publicar artigo"
+                  savingLabel="A publicar..."
+                  successLabel="Publicado!"
+                  className="px-4 py-2.5 text-xs"
+                />
               </form>
             </div>
 
@@ -1369,6 +1931,10 @@ export function ErpAdminPage() {
                 <h3 className="text-base font-bold text-[#0B1F3A]">
                   Itens no Portfólio ({portfolioItems.length})
                 </h3>
+                <InlineActionBanner
+                  status={inlineMap['pf-list']}
+                  onDismiss={() => clearInline('pf-list')}
+                />
                 <div className="divide-y divide-slate-100">
                   {portfolioItems.map((item) => (
                     <div key={item.id} className="py-3 space-y-3">
@@ -1385,6 +1951,9 @@ export function ErpAdminPage() {
                             <p className="text-sm font-semibold text-[#0B1F3A]">{item.equipmentName}</p>
                             <p className="text-xs text-slate-500">
                               {item.serviceDate} · {item.published ? 'Publicado' : 'Oculto'}
+                              {item.serviceSlug && findServiceBySlug(item.serviceSlug)
+                                ? ` · ${findServiceBySlug(item.serviceSlug)!.shortTitle}`
+                                : ''}
                             </p>
                           </div>
                         </div>
@@ -1444,6 +2013,22 @@ export function ErpAdminPage() {
                             galleryOptions={galleryOptions}
                             onUploaded={() => void loadServerData()}
                           />
+                          <select
+                            value={editingPf.serviceSlug || ''}
+                            onChange={(e) =>
+                              setEditingPf((prev) =>
+                                prev ? { ...prev, serviceSlug: e.target.value } : prev
+                              )
+                            }
+                            className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+                          >
+                            <option value="">Geral / Detecção automática</option>
+                            {SERVICES_CATALOG.map((svc) => (
+                              <option key={svc.slug} value={svc.slug}>
+                                {svc.number}. {svc.title}
+                              </option>
+                            ))}
+                          </select>
                           <textarea
                             rows={2}
                             value={editingPf.interventionExecuted}
@@ -1455,16 +2040,17 @@ export function ErpAdminPage() {
                             className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
                           />
                           <div className="flex gap-2">
-                            <button
-                              type="submit"
-                              className="px-3 py-1.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold"
-                            >
-                              Guardar alterações
-                            </button>
+                            <ActionSaveButton
+                              status={getButtonStatus('pf-edit')}
+                              idleLabel="Guardar alterações"
+                              savingLabel="A guardar..."
+                              successLabel="Guardado!"
+                              className="px-3 py-1.5 text-xs"
+                            />
                             <button
                               type="button"
                               onClick={() => setEditingPf(null)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer"
                             >
                               Cancelar
                             </button>
@@ -1480,6 +2066,10 @@ export function ErpAdminPage() {
                 <h3 className="text-base font-bold text-[#0B1F3A]">
                   Artigos no Blog ({blogPosts.length})
                 </h3>
+                <InlineActionBanner
+                  status={inlineMap['blog-list']}
+                  onDismiss={() => clearInline('blog-list')}
+                />
                 <div className="divide-y divide-slate-100">
                   {blogPosts.map((post) => (
                     <div key={post.id} className="py-3 space-y-3">
@@ -1586,16 +2176,17 @@ export function ErpAdminPage() {
                             />
                           </div>
                           <div className="flex gap-2">
-                            <button
-                              type="submit"
-                              className="px-3 py-1.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold"
-                            >
-                              Guardar alterações
-                            </button>
+                            <ActionSaveButton
+                              status={getButtonStatus('blog-edit')}
+                              idleLabel="Guardar alterações"
+                              savingLabel="A guardar..."
+                              successLabel="Guardado!"
+                              className="px-3 py-1.5 text-xs"
+                            />
                             <button
                               type="button"
                               onClick={() => setEditingPost(null)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs cursor-pointer"
                             >
                               Cancelar
                             </button>
@@ -1870,12 +2461,17 @@ export function ErpAdminPage() {
               </div>
             </div>
 
-              <button
-                type="submit"
-                className="px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68]"
-              >
-                Guardar e aplicar em todo o site
-              </button>
+              <InlineActionBanner
+                status={inlineMap['settings-save']}
+                onDismiss={() => clearInline('settings-save')}
+              />
+              <ActionSaveButton
+                status={getButtonStatus('settings-save')}
+                idleLabel="Guardar e aplicar em todo o site"
+                savingLabel="A guardar alterações..."
+                successLabel="Guardado e aplicado!"
+                className="px-5 py-2.5 text-sm font-semibold"
+              />
             </form>
 
             {user && (
@@ -1918,23 +2514,103 @@ export function ErpAdminPage() {
                   </div>
                 </div>
 
+                <InlineActionBanner
+                  status={inlineMap['equip-apply']}
+                  onDismiss={() => clearInline('equip-apply')}
+                />
                 <div className="flex flex-wrap gap-3">
-                  <button
+                  <ActionSaveButton
                     type="button"
+                    status={getButtonStatus('equip-apply')}
                     onClick={() => void handleApplyEquipmentImage(false)}
-                    className="px-4 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"
-                  >
-                    Aplicar imagem a este equipamento
-                  </button>
+                    idleLabel="Aplicar imagem a este equipamento"
+                    savingLabel="A aplicar..."
+                    successLabel="Imagem aplicada!"
+                    className="px-4 py-2 text-xs"
+                  />
                   {equipmentImagesMap[selectedEquipSlug] && (
-                    <button
+                    <ActionSaveButton
                       type="button"
+                      variant="secondary"
+                      status={getButtonStatus('equip-reset')}
                       onClick={() => void handleApplyEquipmentImage(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      idleLabel="Repor imagem padrão"
+                      savingLabel="A repor..."
+                      successLabel="Reposta!"
+                      idleIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                      className="px-4 py-2 text-xs font-semibold"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {user && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5">
+                <div>
+                  <h3 className="text-base font-bold text-[#0B1F3A]">
+                    Banner Principal por Serviço (10 páginas de serviço)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Personalize o banner principal exibido no topo de cada aba de serviço (`/servicos/...`).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                  <div className="md:col-span-1">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Serviço
+                    </label>
+                    <select
+                      value={selectedServiceSlug}
+                      onChange={(e) => setSelectedServiceSlug(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Repor imagem padrão
-                    </button>
+                      {SERVICES_CATALOG.map((svc) => (
+                        <option key={svc.slug} value={svc.slug}>
+                          {svc.number}. {svc.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <ImagePickerField
+                      label="Banner do serviço seleccionado"
+                      value={serviceBannerOverrideUrl}
+                      onChange={setServiceBannerOverrideUrl}
+                      getIdToken={() => user.getIdToken()}
+                      galleryOptions={galleryOptions}
+                      onUploaded={() => void loadServerData()}
+                    />
+                  </div>
+                </div>
+
+                <InlineActionBanner
+                  status={inlineMap['banner-apply']}
+                  onDismiss={() => clearInline('banner-apply')}
+                />
+                <div className="flex flex-wrap gap-3">
+                  <ActionSaveButton
+                    type="button"
+                    status={getButtonStatus('banner-apply')}
+                    onClick={() => void handleApplyServiceBanner(false)}
+                    idleLabel="Aplicar banner a este serviço"
+                    savingLabel="A aplicar..."
+                    successLabel="Banner aplicado!"
+                    className="px-4 py-2 text-xs"
+                  />
+                  {serviceBannersMap[selectedServiceSlug] && (
+                    <ActionSaveButton
+                      type="button"
+                      variant="secondary"
+                      status={getButtonStatus('banner-reset')}
+                      onClick={() => void handleApplyServiceBanner(true)}
+                      idleLabel="Repor banner padrão"
+                      savingLabel="A repor..."
+                      successLabel="Reposto!"
+                      idleIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                      className="px-4 py-2 text-xs font-semibold"
+                    />
                   )}
                 </div>
               </div>
@@ -2084,13 +2760,19 @@ export function ErpAdminPage() {
                   </div>
                 </div>
 
+                <InlineActionBanner
+                  status={inlineMap['yt-channels']}
+                  onDismiss={() => clearInline('yt-channels')}
+                />
+
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <button
-                    type="submit"
-                    className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"
-                  >
-                    Guardar YouTube & Redes Sociais
-                  </button>
+                  <ActionSaveButton
+                    status={getButtonStatus('yt-channels')}
+                    idleLabel="Guardar YouTube & Redes Sociais"
+                    savingLabel="A guardar..."
+                    successLabel="Guardado!"
+                    className="px-4 py-2.5 text-xs"
+                  />
                   <Link
                     to="/portfolio?aba=videos"
                     target="_blank"
@@ -2119,6 +2801,10 @@ export function ErpAdminPage() {
                     {vidError}
                   </p>
                 )}
+                <InlineActionBanner
+                  status={inlineMap['video-form']}
+                  onDismiss={() => clearInline('video-form')}
+                />
 
                 {editingVideo ? (
                   <form onSubmit={handleSaveEditingVideo} className="space-y-3">
@@ -2169,6 +2855,27 @@ export function ErpAdminPage() {
                         className="px-3 py-2 text-xs rounded-lg border border-slate-300 tabular-nums"
                       />
                     </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        value={editingVideo.serviceSlug || ''}
+                        onChange={(e) => setEditingVideo({ ...editingVideo, serviceSlug: e.target.value })}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
+                      >
+                        <option value="">Serviço associado: Automático / Geral</option>
+                        {SERVICES_CATALOG.map((svc) => (
+                          <option key={svc.slug} value={svc.slug}>
+                            {svc.number}. {svc.title}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="url"
+                        placeholder="Link na rede social (Instagram/TikTok/Facebook/LinkedIn — opcional)"
+                        value={editingVideo.socialPostUrl || ''}
+                        onChange={(e) => setEditingVideo({ ...editingVideo, socialPostUrl: e.target.value })}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300"
+                      />
+                    </div>
                     <textarea
                       rows={3}
                       placeholder="Descrição curta do procedimento ou contexto técnico..."
@@ -2190,13 +2897,13 @@ export function ErpAdminPage() {
                       </div>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="submit"
-                        disabled={savingVideo}
-                        className="px-4 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68] disabled:opacity-60"
-                      >
-                        {savingVideo ? 'A guardar...' : 'Guardar alterações do vídeo'}
-                      </button>
+                      <ActionSaveButton
+                        status={savingVideo ? 'saving' : getButtonStatus('video-edit')}
+                        idleLabel="Guardar alterações do vídeo"
+                        savingLabel="A guardar..."
+                        successLabel="Guardado!"
+                        className="px-4 py-2 text-xs"
+                      />
                       <button
                         type="button"
                         onClick={() => {
@@ -2259,6 +2966,27 @@ export function ErpAdminPage() {
                         className="px-3 py-2 text-xs rounded-lg border border-slate-300 tabular-nums"
                       />
                     </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        value={vidServiceSlug}
+                        onChange={(e) => setVidServiceSlug(e.target.value)}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
+                      >
+                        <option value="">Serviço associado: Automático / Geral</option>
+                        {SERVICES_CATALOG.map((svc) => (
+                          <option key={svc.slug} value={svc.slug}>
+                            {svc.number}. {svc.title}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="url"
+                        placeholder="Link na rede social (Instagram/TikTok/Facebook/LinkedIn — opcional)"
+                        value={vidSocialPostUrl}
+                        onChange={(e) => setVidSocialPostUrl(e.target.value)}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300"
+                      />
+                    </div>
                     <textarea
                       rows={3}
                       placeholder="Descrição curta do vídeo e ligação às redes sociais..."
@@ -2279,13 +3007,13 @@ export function ErpAdminPage() {
                         </div>
                       </div>
                     )}
-                    <button
-                      type="submit"
-                      disabled={savingVideo}
-                      className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68] disabled:opacity-60"
-                    >
-                      {savingVideo ? 'A publicar...' : 'Publicar vídeo na galeria'}
-                    </button>
+                    <ActionSaveButton
+                      status={savingVideo ? 'saving' : getButtonStatus('video-create')}
+                      idleLabel="Publicar vídeo na galeria"
+                      savingLabel="A publicar..."
+                      successLabel="Publicado!"
+                      className="px-4 py-2.5 text-xs"
+                    />
                   </form>
                 )}
 
@@ -2320,6 +3048,9 @@ export function ErpAdminPage() {
                             <p className="text-slate-500 truncate">
                               {vid.category} · {vid.socialPlatform} · {vid.publishedDate} ·{' '}
                               {vid.published ? 'Publicado' : 'Oculto'}
+                              {vid.serviceSlug && findServiceBySlug(vid.serviceSlug)
+                                ? ` · ${findServiceBySlug(vid.serviceSlug)!.shortTitle}`
+                                : ''}
                             </p>
                           </div>
                         </div>
@@ -2346,16 +3077,16 @@ export function ErpAdminPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => vid.id && void toggleVideoPublishAdmin(vid.id, !vid.published)}
-                            className="p-1.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-[#0B1F3A]"
+                            onClick={() => void handleToggleVideoPublish(vid)}
+                            className="p-1.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-[#0B1F3A] cursor-pointer"
                             title={vid.published ? 'Ocultar vídeo' : 'Publicar vídeo'}
                           >
                             {vid.published ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                           </button>
                           <button
                             type="button"
-                            onClick={() => vid.id && void deleteVideoGalleryItemAdmin(vid.id)}
-                            className="p-1.5 rounded border border-slate-200 bg-white text-red-700"
+                            onClick={() => handleDeleteVideoItem(vid)}
+                            className="p-1.5 rounded border border-slate-200 bg-white text-red-700 hover:bg-red-50 cursor-pointer"
                             title="Eliminar vídeo"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2511,13 +3242,19 @@ export function ErpAdminPage() {
                 </div>
               </div>
 
+              <InlineActionBanner
+                status={inlineMap['maps-save']}
+                onDismiss={() => clearInline('maps-save')}
+              />
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="submit"
-                  className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"
-                >
-                  Guardar Link do Google Maps
-                </button>
+                <ActionSaveButton
+                  status={getButtonStatus('maps-save')}
+                  idleLabel="Guardar Link do Google Maps"
+                  savingLabel="A guardar..."
+                  successLabel="Guardado!"
+                  className="px-4 py-2.5 text-xs"
+                />
                 <button
                   type="button"
                   onClick={() =>
@@ -2649,22 +3386,31 @@ export function ErpAdminPage() {
                 </div>
               </div>
 
+              <InlineActionBanner
+                status={inlineMap['logo-save']}
+                onDismiss={() => clearInline('logo-save')}
+              />
+
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68]"
-                >
-                  Guardar Logotipo no Site
-                </button>
+                <ActionSaveButton
+                  status={getButtonStatus('logo-save')}
+                  idleLabel="Guardar Logotipo no Site"
+                  savingLabel="A guardar..."
+                  successLabel="Guardado!"
+                  className="px-5 py-2.5 text-sm font-semibold"
+                />
                 {(cfg.logoUrl || cfg.logoFooterUrl) && (
-                  <button
+                  <ActionSaveButton
                     type="button"
+                    variant="secondary"
+                    status={getButtonStatus('logo-reset')}
                     onClick={() => void handleResetLogo()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Repor texto padrão (Ama Tec)
-                  </button>
+                    idleLabel="Repor texto padrão (Ama Tec)"
+                    savingLabel="A repor..."
+                    successLabel="Reposto!"
+                    idleIcon={<RotateCcw className="w-3.5 h-3.5" />}
+                    className="px-4 py-2.5 text-xs font-semibold"
+                  />
                 )}
               </div>
             </form>
@@ -2779,13 +3525,18 @@ export function ErpAdminPage() {
                     </select>
                   </div>
                 </div>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"
-                >
-                  Adicionar membro
-                </button>
+                <ActionSaveButton
+                  status={getButtonStatus('admin-add')}
+                  idleLabel="Adicionar membro"
+                  savingLabel="A adicionar..."
+                  successLabel="Adicionado!"
+                  className="px-4 py-2 text-xs"
+                />
               </form>
+              <InlineActionBanner
+                status={inlineMap['admin-add']}
+                onDismiss={() => clearInline('admin-add')}
+              />
 
               <div className="divide-y divide-slate-100 text-xs">
                 <div className="py-2.5 flex items-center justify-between">
@@ -2807,8 +3558,8 @@ export function ErpAdminPage() {
                       <span className="font-mono text-[#123E68]">{adm.role}</span>
                       <button
                         type="button"
-                        onClick={() => void deleteAdminUser(adm.uid)}
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700"
+                        onClick={() => handleDeleteAdminUser(adm)}
+                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700 cursor-pointer"
                         title="Revogar acesso"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

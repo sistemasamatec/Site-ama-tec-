@@ -19,6 +19,13 @@ const routeLoaders: Array<{ match: (path: string) => boolean; load: RouteLoader 
   { match: (p) => p === '/politica-de-privacidade', load: () => import('../pages/PrivacyPolicyPage') },
   { match: (p) => p === '/cookies', load: () => import('../pages/CookiesPage') },
   { match: (p) => p === '/portal-cliente', load: () => import('../pages/ClientPortalPage') },
+  { match: (p) => p === '/carreiras', load: () => import('../pages/careers/CareersHomePage') },
+  { match: (p) => p === '/carreiras/quem-somos', load: () => import('../pages/careers/CareersAboutPage') },
+  { match: (p) => p === '/carreiras/vagas', load: () => import('../pages/careers/CareersJobsPage') },
+  { match: (p) => p.startsWith('/carreiras/vaga/'), load: () => import('../pages/careers/CareersJobDetailPage') },
+  { match: (p) => p === '/carreiras/estagios', load: () => import('../pages/careers/CareersInternshipsPage') },
+  { match: (p) => p === '/carreiras/candidatura' || p.startsWith('/carreiras/candidatura/'), load: () => import('../pages/careers/CareersApplyPage') },
+  { match: (p) => p === '/carreiras/acompanhar', load: () => import('../pages/careers/CareersTrackPage') },
   {
     match: (p) =>
       p.startsWith('/admin') ||

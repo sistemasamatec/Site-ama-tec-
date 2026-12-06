@@ -108,7 +108,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div
         aria-live="polite"
         aria-atomic="false"
-        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] left-[calc(1rem+env(safe-area-inset-left,0px))] z-50 flex flex-col gap-2.5 w-[calc(100vw-2rem)] sm:w-auto sm:min-w-[320px] sm:max-w-[420px] pointer-events-none"
+        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] left-[calc(1rem+env(safe-area-inset-left,0px))] z-[80] flex flex-col gap-2.5 w-[calc(100vw-2rem)] sm:w-auto sm:min-w-[320px] sm:max-w-[440px] pointer-events-none"
       >
         <AnimatePresence mode="popLayout">
           {toasts.map((item) => {
@@ -131,12 +131,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   }
                 }}
                 role="status"
-                className={`pointer-events-auto relative overflow-hidden squircle-lg border shadow-xl px-4 py-3 flex items-center gap-3 cursor-grab active:cursor-grabbing ${
+                className={`pointer-events-auto relative overflow-hidden squircle-lg border shadow-2xl px-4 py-3 flex items-center gap-3 cursor-grab active:cursor-grabbing ${
                   isError
-                    ? 'bg-red-950 text-white border-red-800'
+                    ? 'bg-red-950 text-white border-red-500/70 ring-1 ring-red-400/30'
                     : isInfo
-                    ? 'bg-[#0B1F3A] text-white border-[#123E68]'
-                    : 'bg-[#0B1F3A] text-white border-[#F2B84B]/40'
+                    ? 'bg-[#0B1F3A] text-white border-[#123E68] ring-1 ring-white/10'
+                    : 'bg-[#0B1F3A] text-white border-emerald-400/50 ring-1 ring-emerald-400/20'
                 }`}
               >
                 <div className="shrink-0">

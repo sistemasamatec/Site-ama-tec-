@@ -37,6 +37,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsRecord = {
   catIndustrialImageUrl: '/src/assets/images/cat_industrial_kitchen_1796190588884.jpg',
   catElectronicsImageUrl: '/src/assets/images/cat_electronics_pos_1796190588701.jpg',
   equipmentImagesJson: '{}',
+  serviceBannersJson: '{}',
   logoUrl: '',
   logoFooterUrl: '',
   youtubeUrl: '',

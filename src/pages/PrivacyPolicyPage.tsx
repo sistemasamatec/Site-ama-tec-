@@ -64,6 +64,23 @@ export function PrivacyPolicyPage() {
               .
             </p>
           </div>
+
+          <div>
+            <h2 className="text-lg font-bold text-[#0B1F3A] mb-2">
+              6. Recrutamento, Estágios e Banco de Talentos (Ama Tec Carreiras)
+            </h2>
+            <p>
+              Os dados e documentos enviados através do portal{' '}
+              <Link to="/carreiras" className="text-[#123E68] underline font-semibold">
+                AMA TEC CARREIRAS
+              </Link>{' '}
+              (incluindo currículos em PDF e declarações académicas) são armazenados em cofre privado restrito ao departamento de Recursos Humanos e sincronizados com o módulo de RH do Ama Tec 365. O consentimento para o processo de recrutamento específico é independente do consentimento opcional para o Banco de Talentos (conservação até 24 meses), podendo o candidato solicitar rectificação ou remoção a qualquer momento para{' '}
+              <a href={`mailto:${AMA_TEC_INFO.email}`} className="text-[#123E68] underline">
+                {AMA_TEC_INFO.email}
+              </a>
+              .
+            </p>
+          </div>
         </div>
       </section>
     </>
