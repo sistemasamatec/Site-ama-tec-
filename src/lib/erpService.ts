@@ -177,8 +177,10 @@ export async function syncPendingIntakeToFirestore(
   const docId = intake.idempotencyKey || intake.id;
   const path = `service_requests/${docId}`;
   try {
-    const batch = writeBatch(db);
     const reqRef = doc(db, 'service_requests', docId);
+    // Já gravado (ex.: pelo próprio cliente com conta): não regravar.
+    if ((await getDoc(reqRef)).exists()) return;
+    const batch = writeBatch(db);
     batch.set(reqRef, {
       requestCode: cleanStr(intake.requestCode, 40),
       idempotencyKey: cleanStr(docId, 128),

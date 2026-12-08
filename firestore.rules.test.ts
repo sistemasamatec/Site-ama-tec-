@@ -121,6 +121,7 @@ function runSecuritySuite() {
     'function isVerifiedUser()',
     'function isOwner(uid)',
     'function isAdmin()',
+    ".data.role == 'admin'",
     "request.auth.token.email == 'amatec.electronica@gmail.com'",
     'incoming().createdAt == existing().createdAt',
     'incoming().clientUid == existing().clientUid',

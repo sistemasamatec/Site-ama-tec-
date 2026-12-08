@@ -384,15 +384,27 @@ export function ErpAdminPage() {
     setFeedback(null);
     try {
       const token = await user.getIdToken();
+      let synced = 0;
+      const failed: string[] = [];
       for (const item of pendingIntake) {
-        await syncPendingIntakeToFirestore(item, user.uid, user.email || '');
-        await fetch(`/api/erp/intake/${item.id}/mark-synced`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        try {
+          await syncPendingIntakeToFirestore(item, user.uid, user.email || '');
+          const res = await fetch(`/api/erp/intake/${item.id}/mark-synced`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) throw new Error('mark-synced');
+          synced += 1;
+        } catch {
+          failed.push(item.requestCode);
+        }
       }
       await loadServerData();
-      setFeedback(`${pendingIntake.length} pedido(s) sincronizado(s) com o ERP Firestore.`);
+      setFeedback(
+        failed.length === 0
+          ? `${synced} pedido(s) sincronizado(s) com o ERP Firestore.`
+          : `${synced} pedido(s) sincronizado(s). Falharam: ${failed.join(', ')}.`
+      );
     } catch {
       setFeedback('Erro ao sincronizar pedidos pendentes.');
     } finally {
@@ -486,7 +498,13 @@ export function ErpAdminPage() {
   const handleConvertOs = async (req: ServiceRequestRecord) => {
     if (!user || !req.id) return;
     const tech = techInputs[req.id] ?? req.assignedTechnician ?? '';
-    const osNum = await convertRequestToWorkOrder(req, tech, user.uid, user.email || '');
+    let osNum: string;
+    try {
+      osNum = await convertRequestToWorkOrder(req, tech, user.uid, user.email || '');
+    } catch {
+      showToast({ variant: 'error', title: `Falha ao criar Ordem de Serviço para ${req.requestCode}` });
+      return;
+    }
     void syncStatusMirror({
       requestCode: req.requestCode,
       phone: req.phone,
@@ -494,7 +512,7 @@ export function ErpAdminPage() {
       serviceMode: req.serviceMode,
       preferredDate: req.preferredDate,
       preferredPeriod: req.preferredPeriod,
-      status: 'Técnico atribuído',
+      status: tech ? 'Técnico atribuído' : 'Confirmado',
       assignedTechnician: tech,
       linkedWorkOrderCode: osNum,
       quoteStatus: 'Pendente',
@@ -1059,9 +1077,9 @@ export function ErpAdminPage() {
             </button>
 
             <div className="rounded-xl bg-[#F5F8FB] border border-slate-200 p-4 text-xs text-slate-600 space-y-1.5">
-              <p className="font-semibold text-[#0B1F3A]">Conta administrativa autorizada:</p>
+              <p className="font-semibold text-[#0B1F3A]">Acesso restrito</p>
               <p>
-                Inicie sessão com <span className="font-mono font-semibold text-[#0B1F3A]">amatec.electronica@gmail.com</span> ou outra conta autorizada pela administração no ERP.
+                Inicie sessão com a conta Google autorizada pela administração no ERP.
               </p>
             </div>
 
@@ -3039,6 +3057,9 @@ export function ErpAdminPage() {
                     </select>
                   </div>
                 </div>
+                <p className="text-xs text-slate-500">
+                  Só o perfil "Admin" acede a este painel. "Técnico" e "Staff" ficam registados sem acesso.
+                </p>
                 <button
                   type="submit"
                   className="px-4 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:bg-[#123E68]"

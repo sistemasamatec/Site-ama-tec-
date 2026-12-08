@@ -58,7 +58,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } else {
           try {
             const adminDoc = await getDoc(doc(db, 'admins', currentUser.uid));
-            setIsAdmin(adminDoc.exists());
+            setIsAdmin(adminDoc.exists() && adminDoc.data()?.role === 'admin');
           } catch {
             setIsAdmin(false);
           }

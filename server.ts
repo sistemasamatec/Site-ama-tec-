@@ -15,6 +15,8 @@ import type {
 } from './src/types/erp.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
+// Modelo do assistente IA: configurável sem alterar o código.
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || '').trim() || 'gemini-4-hydrogen';
 const DATA_FILE = path.resolve(process.cwd(), '.erp_runtime_store.json');
 const UPLOADS_DIR = path.resolve(process.cwd(), '.erp_uploads');
 const BUILTIN_IMAGES_DIR = path.resolve(process.cwd(), 'src/assets/images');
@@ -338,6 +340,19 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Campos em falta ou inválidos num pedido criado pelo assistente IA. */
+function aiMissingFields(args: Record<string, unknown>): string[] {
+  const text = (v: unknown) => String(v || '').trim();
+  return [
+    text(args.fullName).length < 2 && 'nome completo',
+    digitsOnly(text(args.phone)).length < 6 && 'telefone',
+    !EMAIL_REGEX.test(text(args.email)) && 'email',
+    text(args.equipmentName).length < 2 && 'equipamento',
+    text(args.problemDescription).length < 5 && 'descrição da avaria',
+    !ISO_DATE_REGEX.test(text(args.preferredDate)) && 'data (AAAA-MM-DD)',
+  ].filter((x): x is string => Boolean(x));
+}
 const FIREBASE_UID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 
 function sanitizeText(val: unknown, maxLen: number): string {
@@ -483,8 +498,13 @@ async function verifyAdminBearer(req: Request, res: Response): Promise<boolean> 
       }
     );
     if (adminCheckRes.ok) {
-      clearAuthFailures(adminKey);
-      return true;
+      const adminDoc = (await adminCheckRes.json()) as {
+        fields?: { role?: { stringValue?: string } };
+      };
+      if (adminDoc.fields?.role?.stringValue === 'admin') {
+        clearAuthFailures(adminKey);
+        return true;
+      }
     }
 
     recordAuthFailure(adminKey);
@@ -1563,7 +1583,7 @@ Página actual do visitante: ${safeCurrentPath}`;
       const tools = [{ functionDeclarations: [searchCatalogTool, elevateRequestToErpTool] }];
 
       let response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_MODEL,
         contents,
         config: {
           systemInstruction,
@@ -1612,6 +1632,17 @@ Página actual do visitante: ${safeCurrentPath}`;
                   },
                 },
               });
+            } else if (aiMissingFields(args).length > 0) {
+              toolParts.push({
+                functionResponse: {
+                  id: call.id,
+                  name: 'elevateRequestToErp',
+                  response: {
+                    ok: false,
+                    error: `Peça ao cliente para confirmar: ${aiMissingFields(args).join(', ')}.`,
+                  },
+                },
+              });
             } else {
               const intake = registerErpIntake({
                 source: 'AI_AGENT',
@@ -1631,7 +1662,7 @@ Página actual do visitante: ${safeCurrentPath}`;
                 municipality: String(args.municipality || ''),
                 neighborhood: String(args.neighborhood || ''),
                 address: String(args.address || ''),
-                preferredDate: String(args.preferredDate || new Date().toISOString().slice(0, 10)),
+                preferredDate: String(args.preferredDate).trim(),
                 preferredPeriod: (args.preferredPeriod as 'manha' | 'tarde' | 'flexivel') || 'flexivel',
                 consentAccepted: true,
               });
@@ -1657,7 +1688,7 @@ Página actual do visitante: ${safeCurrentPath}`;
         contents.push({ role: 'user', parts: toolParts });
 
         response = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: GEMINI_MODEL,
           contents,
           config: {
             systemInstruction,
@@ -1680,8 +1711,8 @@ Página actual do visitante: ${safeCurrentPath}`;
         createdRequest: createdItem,
         suggestedLinks,
       });
-    } catch {
-      console.error('Erro no Agente IA Ama Tec.');
+    } catch (err) {
+      console.error('Erro no Agente IA Ama Tec:', err instanceof Error ? err.message : 'desconhecido');
       res.status(500).json({
         error: 'Não foi possível processar a análise IA neste momento.',
       });
@@ -1731,12 +1762,10 @@ Página actual do visitante: ${safeCurrentPath}`;
       '/agendamento',
       '/como-funciona',
       '/portfolio',
-      '/galeria',
       '/resultados',
       '/blog',
       '/contactos',
       '/politica-de-privacidade',
-      '/portal-cliente',
     ];
     const blogRoutes = store.publishedBlogSlugs
       .filter((slug) => /^[a-z0-9_-]{3,128}$/.test(slug))

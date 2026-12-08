@@ -234,6 +234,9 @@ export function SchedulingPage() {
 
       let syncedToPortal = false;
       if (user && user.emailVerified) {
+        // O pedido já está registado no servidor: uma falha na ligação ao Portal
+        // não deve mostrar erro técnico ao cliente.
+        try {
         await upsertClientProfile(
           user.uid,
           {
@@ -292,6 +295,9 @@ export function SchedulingPage() {
           body: JSON.stringify({ idempotencyKey, requestCode: apiData.requestCode }),
         }).catch(() => undefined);
         syncedToPortal = true;
+        } catch (syncErr) {
+          console.warn('Pedido registado, mas não ligado ao Portal do Cliente.', syncErr);
+        }
       }
 
       setSubmittedResult({

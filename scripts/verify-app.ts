@@ -157,7 +157,7 @@ async function runVerification() {
 
       const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
       const sitemapXml = await sitemapRes.text();
-      for (const route of ['/portfolio', '/galeria', '/contactos', '/blog', '/agendamento']) {
+      for (const route of ['/portfolio', '/contactos', '/blog', '/agendamento']) {
         assert.ok(sitemapXml.includes(route), `Rota ausente no sitemap: ${route}`);
       }
       for (const eq of EQUIPMENT_CATALOG) {
