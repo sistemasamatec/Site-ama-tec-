@@ -17,6 +17,7 @@ import {
 import { SEOHead } from '../components/SEOHead';
 import { LocationMap } from '../components/LocationMap';
 import { PortfolioCardsSkeleton, SkeletonImage } from '../components/Skeleton';
+import { SocialBrandIcon } from '../components/SocialBrandIcons';
 import { EQUIPMENT_CATEGORIES, EQUIPMENT_CATALOG } from '../data/catalog';
 import { SERVICES_CATALOG } from '../data/services';
 import { AMA_TEC_INFO, DEFAULT_PORTFOLIO_ITEMS, DEFAULT_SITE_SETTINGS } from '../data/defaultContent';
@@ -501,8 +502,12 @@ export function HomePage() {
             <Link to="/portfolio" className="text-[#123E68] hover:underline">
               Ver portfólio
             </Link>
-            <Link to="/portfolio?aba=videos" className="text-[#123E68] hover:underline">
-              Vídeos & YouTube
+            <Link
+              to="/portfolio?aba=videos"
+              className="inline-flex items-center gap-1.5 text-[#123E68] hover:underline"
+            >
+              <SocialBrandIcon platform="YouTube" className="w-4 h-4 shrink-0" />
+              <span>Vídeos & YouTube</span>
             </Link>
             <Link to="/resultados" className="text-[#123E68] hover:underline">
               Ver resultados
@@ -596,9 +601,10 @@ export function HomePage() {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => trackEvent('whatsapp_click', '/')}
-                className="px-4 py-2.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D]"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] transition-colors"
               >
-                Falar no WhatsApp
+                <SocialBrandIcon platform="WhatsApp" tone="current" className="w-4 h-4 shrink-0" />
+                <span>Falar no WhatsApp</span>
               </a>
               <Link
                 to="/contactos"

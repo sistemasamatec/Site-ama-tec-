@@ -7,15 +7,14 @@ import {
   ExternalLink,
   Image as ImageIcon,
   Layers,
-  MessageCircle,
   Phone,
   Share2,
   Video,
-  Youtube,
 } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { PortfolioCardsSkeleton, SkeletonImage } from '../components/Skeleton';
 import { VideoGalleryCard, getConnectedSocialChannels } from '../components/VideoCardPlayer';
+import { SocialBrandIcon, SocialChannelLinks } from '../components/SocialBrandIcons';
 import { DEFAULT_PORTFOLIO_ITEMS } from '../data/defaultContent';
 import { EQUIPMENT_CATALOG } from '../data/catalog';
 import { findServiceBySlug, SERVICES_CATALOG } from '../data/services';
@@ -242,8 +241,8 @@ export function ServiceDetailPage() {
                 onClick={() => trackEvent('whatsapp_click', `/servicos/${service.slug}`)}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#123E68] text-white text-sm font-semibold hover:bg-[#184c7e] border border-white/15"
               >
-                <MessageCircle className="w-4 h-4" />
-                Falar com um técnico
+                <SocialBrandIcon platform="WhatsApp" tone="current" className="w-4 h-4 shrink-0" />
+                <span>Falar com um técnico</span>
               </a>
             </div>
           </div>
@@ -335,8 +334,8 @@ export function ServiceDetailPage() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 whitespace-nowrap w-fit"
             >
-              <Youtube className="w-4 h-4" />
-              Canal YouTube Ama Tec
+              <SocialBrandIcon platform="YouTube" tone="current" className="w-4 h-4 shrink-0" />
+              <span>Canal YouTube Ama Tec</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           )}
@@ -374,8 +373,8 @@ export function ServiceDetailPage() {
                   className="text-left bg-white border border-slate-200 hover:border-[#123E68] rounded-2xl p-5 flex items-center justify-between gap-4 transition-colors"
                 >
                   <div className="flex items-start gap-3">
-                    <span className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center shrink-0">
-                      <Youtube className="w-5 h-5" />
+                    <span className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 flex items-center justify-center shrink-0">
+                      <SocialBrandIcon platform="YouTube" className="w-5 h-5 shrink-0" />
                     </span>
                     <div>
                       <p className="text-sm font-bold text-[#0B1F3A]">Vídeos & Redes Sociais</p>
@@ -639,20 +638,7 @@ export function ServiceDetailPage() {
                       Publicações diárias de oficina e reparações em Luanda.
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {socialChannels.map((ch) => (
-                      <a
-                        key={ch.label}
-                        href={ch.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${ch.accent}`}
-                      >
-                        <span>{ch.label}</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    ))}
-                  </div>
+                  <SocialChannelLinks channels={socialChannels} compact />
                 </div>
               )}
             </div>
@@ -664,7 +650,7 @@ export function ServiceDetailPage() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <h2 className="text-xl font-bold text-[#0B1F3A] flex items-center gap-2">
-                      <Youtube className="w-5 h-5 text-red-600 shrink-0" />
+                      <SocialBrandIcon platform="YouTube" className="w-5 h-5 shrink-0" />
                       <span>Vídeos de {service.shortTitle} — YouTube & Redes Sociais</span>
                     </h2>
                     <p className="text-xs text-slate-600">
@@ -681,19 +667,8 @@ export function ServiceDetailPage() {
                 </div>
 
                 {socialChannels.length > 0 ? (
-                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-                    {socialChannels.map((ch) => (
-                      <a
-                        key={ch.label}
-                        href={ch.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${ch.accent}`}
-                      >
-                        <span>{ch.label}</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    ))}
+                  <div className="pt-3 border-t border-slate-100">
+                    <SocialChannelLinks channels={socialChannels} compact />
                   </div>
                 ) : (
                   <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
@@ -709,7 +684,7 @@ export function ServiceDetailPage() {
                 <PortfolioCardsSkeleton count={2} />
               ) : videoItems.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
-                  <Youtube className="w-10 h-10 text-red-600 mx-auto" />
+                  <SocialBrandIcon platform="YouTube" className="w-10 h-10 mx-auto" />
                   <h3 className="text-lg font-bold text-[#0B1F3A]">
                     Vídeos deste serviço ligados ao YouTube em breve
                   </h3>
@@ -724,8 +699,8 @@ export function ServiceDetailPage() {
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700"
                       >
-                        <Youtube className="w-4 h-4" />
-                        Visitar Canal YouTube
+                        <SocialBrandIcon platform="YouTube" tone="current" className="w-4 h-4 shrink-0" />
+                        <span>Visitar Canal YouTube</span>
                       </a>
                     )}
                     <button

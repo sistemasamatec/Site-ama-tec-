@@ -3,7 +3,6 @@ import { useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   X,
-  MessageCircle,
   Phone,
   Mail,
   MapPin,
@@ -13,11 +12,13 @@ import {
 import { AMA_TEC_INFO } from '../data/defaultContent';
 import { SERVICES_CATALOG } from '../data/services';
 import { useAppContext } from '../context/AppContext';
-import { isSafeImageUrl, safeExternalHref } from '../lib/mediaHelpers';
+import { isSafeImageUrl } from '../lib/mediaHelpers';
 import { SmartLink } from './SmartLink';
 import { GlassNavbar } from './GlassNavbar';
 import { openCommandMenu } from './CommandMenu';
 import { AiAssistantWidget } from './AiAssistantWidget';
+import { getConnectedSocialChannels } from './VideoCardPlayer';
+import { SocialBrandIcon, SocialChannelLinks } from './SocialBrandIcons';
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { settings, mapsQuotaExceeded, isAdmin, trackEvent } = useAppContext();
@@ -331,29 +332,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <p>{settings.businessHoursWeekdays}</p>
               <p>{settings.businessHoursSaturday}</p>
             </div>
-            {(safeExternalHref(settings.youtubeUrl) ||
-              safeExternalHref(settings.facebookUrl) ||
-              safeExternalHref(settings.instagramUrl) ||
-              safeExternalHref(settings.tiktokUrl) ||
-              safeExternalHref(settings.linkedinUrl)) && (
-              <div className="mt-4 flex flex-wrap gap-3 text-xs text-slate-300">
-                {safeExternalHref(settings.youtubeUrl) && (
-                  <a href={safeExternalHref(settings.youtubeUrl)!} target="_blank" rel="noopener noreferrer" className="hit-slop hover:text-[#F2B84B]">YouTube</a>
-                )}
-                {safeExternalHref(settings.facebookUrl) && (
-                  <a href={safeExternalHref(settings.facebookUrl)!} target="_blank" rel="noopener noreferrer" className="hit-slop hover:text-[#F2B84B]">Facebook</a>
-                )}
-                {safeExternalHref(settings.instagramUrl) && (
-                  <a href={safeExternalHref(settings.instagramUrl)!} target="_blank" rel="noopener noreferrer" className="hit-slop hover:text-[#F2B84B]">Instagram</a>
-                )}
-                {safeExternalHref(settings.tiktokUrl) && (
-                  <a href={safeExternalHref(settings.tiktokUrl)!} target="_blank" rel="noopener noreferrer" className="hit-slop hover:text-[#F2B84B]">TikTok</a>
-                )}
-                {safeExternalHref(settings.linkedinUrl) && (
-                  <a href={safeExternalHref(settings.linkedinUrl)!} target="_blank" rel="noopener noreferrer" className="hit-slop hover:text-[#F2B84B]">LinkedIn</a>
-                )}
-              </div>
-            )}
+            {(() => {
+              const footerSocials = getConnectedSocialChannels(settings);
+              if (footerSocials.length === 0) return null;
+              return (
+                <div className="mt-4 pt-4 border-t border-[#123E68] space-y-2.5">
+                  <p className="text-[11px] font-semibold text-slate-400">Canais Oficiais</p>
+                  <SocialChannelLinks channels={footerSocials} surface="dark" compact />
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -375,7 +363,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           aria-label="Falar por WhatsApp com a Ama Tec"
           className="inline-flex items-center gap-2 h-11 px-4 rounded-full bg-[#16A34A] text-white text-xs font-semibold shadow-lg hover:bg-[#15803D] transition-colors whitespace-nowrap"
         >
-          <MessageCircle className="w-4 h-4" />
+          <SocialBrandIcon platform="WhatsApp" tone="current" className="w-4 h-4 shrink-0" />
           <span className="hidden sm:inline">WhatsApp</span>
         </a>
         <AiAssistantWidget />

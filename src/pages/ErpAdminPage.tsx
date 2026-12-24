@@ -19,7 +19,6 @@ import {
   RotateCcw,
   Download,
   Video,
-  Youtube,
   Share2,
   MapPin,
   Navigation,
@@ -28,6 +27,7 @@ import {
 import { SEOHead } from '../components/SEOHead';
 import { ImagePickerField, type GalleryImageOption } from '../components/ImagePickerField';
 import { LocationMap } from '../components/LocationMap';
+import { SocialBrandIcon } from '../components/SocialBrandIcons';
 import {
   ActionSaveButton,
   InlineActionBanner,
@@ -2399,7 +2399,10 @@ export function ErpAdminPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">YouTube oficial (URL do Canal)</label>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <SocialBrandIcon platform="YouTube" className="w-4 h-4 shrink-0" />
+                    <span>YouTube oficial (URL do Canal)</span>
+                  </label>
                   <input
                     type="url"
                     value={cfg.youtubeUrl || ''}
@@ -2409,7 +2412,10 @@ export function ErpAdminPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Facebook oficial (URL)</label>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <SocialBrandIcon platform="Facebook" className="w-4 h-4 shrink-0" />
+                    <span>Facebook oficial (URL)</span>
+                  </label>
                   <input
                     type="url"
                     value={cfg.facebookUrl || ''}
@@ -2419,7 +2425,10 @@ export function ErpAdminPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Instagram oficial (URL)</label>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <SocialBrandIcon platform="Instagram" className="w-4 h-4 shrink-0" />
+                    <span>Instagram oficial (URL)</span>
+                  </label>
                   <input
                     type="url"
                     value={cfg.instagramUrl || ''}
@@ -2429,7 +2438,10 @@ export function ErpAdminPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">TikTok oficial (URL)</label>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <SocialBrandIcon platform="TikTok" className="w-4 h-4 shrink-0" />
+                    <span>TikTok oficial (URL)</span>
+                  </label>
                   <input
                     type="url"
                     value={cfg.tiktokUrl || ''}
@@ -2439,7 +2451,10 @@ export function ErpAdminPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">LinkedIn oficial (URL)</label>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <SocialBrandIcon platform="LinkedIn" className="w-4 h-4 shrink-0" />
+                    <span>LinkedIn oficial (URL)</span>
+                  </label>
                   <input
                     type="url"
                     value={cfg.linkedinUrl || ''}
@@ -2678,7 +2693,7 @@ export function ErpAdminPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-[#0B1F3A] flex items-center gap-2">
-                      <Youtube className="w-5 h-5 text-red-600" />
+                      <SocialBrandIcon platform="YouTube" className="w-5 h-5 shrink-0" />
                       Canal YouTube & Redes Sociais
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
@@ -2688,8 +2703,9 @@ export function ErpAdminPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Canal Oficial do YouTube (URL)
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <SocialBrandIcon platform="YouTube" className="w-4 h-4 shrink-0" />
+                    <span>Canal Oficial do YouTube (URL)</span>
                   </label>
                   <input
                     type="url"
@@ -2719,7 +2735,10 @@ export function ErpAdminPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 pt-2 border-t border-slate-100">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Facebook oficial (URL)</label>
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                      <SocialBrandIcon platform="Facebook" className="w-4 h-4 shrink-0" />
+                      <span>Facebook oficial (URL)</span>
+                    </label>
                     <input
                       type="url"
                       value={cfg.facebookUrl || ''}
@@ -2729,7 +2748,10 @@ export function ErpAdminPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Instagram oficial (URL)</label>
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                      <SocialBrandIcon platform="Instagram" className="w-4 h-4 shrink-0" />
+                      <span>Instagram oficial (URL)</span>
+                    </label>
                     <input
                       type="url"
                       value={cfg.instagramUrl || ''}
@@ -2739,7 +2761,10 @@ export function ErpAdminPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">TikTok oficial (URL)</label>
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                      <SocialBrandIcon platform="TikTok" className="w-4 h-4 shrink-0" />
+                      <span>TikTok oficial (URL)</span>
+                    </label>
                     <input
                       type="url"
                       value={cfg.tiktokUrl || ''}
@@ -2749,7 +2774,10 @@ export function ErpAdminPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">LinkedIn oficial (URL)</label>
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                      <SocialBrandIcon platform="LinkedIn" className="w-4 h-4 shrink-0" />
+                      <span>LinkedIn oficial (URL)</span>
+                    </label>
                     <input
                       type="url"
                       value={cfg.linkedinUrl || ''}

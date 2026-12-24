@@ -14,6 +14,8 @@ import {
 import { SEOHead } from '../components/SEOHead';
 import { LocationMap } from '../components/LocationMap';
 import { TurnstileWidget } from '../components/TurnstileWidget';
+import { getConnectedSocialChannels } from '../components/VideoCardPlayer';
+import { SocialBrandIcon, SocialChannelLinks } from '../components/SocialBrandIcons';
 import { AMA_TEC_INFO } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
@@ -21,7 +23,6 @@ import { ActionSaveButton } from '../components/ActionFeedback';
 import {
   buildGoogleMapsDirectionsUrl,
   parseGoogleMapsUrl,
-  safeExternalHref,
   safeGoogleMapsHref,
 } from '../lib/mediaHelpers';
 
@@ -289,13 +290,14 @@ export function ContactPage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => trackEvent('whatsapp_click', '/contactos')}
-                      className="px-4 py-2.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D]"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] transition-colors"
                     >
-                      Abrir WhatsApp
+                      <SocialBrandIcon platform="WhatsApp" tone="current" className="w-4 h-4 shrink-0" />
+                      <span>Abrir WhatsApp</span>
                     </a>
                     <Link
                       to="/agendamento"
-                      className="px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#123E68]"
+                      className="inline-flex items-center px-4 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#123E68] transition-colors"
                     >
                       Agendar assistência
                     </Link>
@@ -303,33 +305,15 @@ export function ContactPage() {
 
                   <div className="pt-4 border-t border-slate-100 space-y-2.5">
                     <p className="text-xs font-bold text-[#0B1F3A]">YouTube, Galeria & Redes Sociais</p>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Link
                         to="/portfolio?aba=videos"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F5F8FB] border border-slate-200 text-[#0B1F3A] hover:border-[#123E68]"
+                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-[#F5F8FB] border border-slate-200 text-xs font-semibold text-[#0B1F3A] hover:border-slate-300 transition-colors whitespace-nowrap"
                       >
-                        Galeria de Vídeos
+                        <SocialBrandIcon platform="YouTube" className="w-4 h-4 shrink-0" />
+                        <span>Galeria de Vídeos</span>
                       </Link>
-                      {[
-                        { label: 'YouTube', url: safeExternalHref(settings.youtubeUrl) },
-                        { label: 'Facebook', url: safeExternalHref(settings.facebookUrl) },
-                        { label: 'Instagram', url: safeExternalHref(settings.instagramUrl) },
-                        { label: 'TikTok', url: safeExternalHref(settings.tiktokUrl) },
-                        { label: 'LinkedIn', url: safeExternalHref(settings.linkedinUrl) },
-                      ]
-                        .filter((item): item is { label: string; url: string } => Boolean(item.url))
-                        .map((item) => (
-                          <a
-                            key={item.label}
-                            href={item.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-[#123E68] hover:bg-slate-50"
-                          >
-                            <span>{item.label}</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        ))}
+                      <SocialChannelLinks channels={getConnectedSocialChannels(settings)} compact />
                     </div>
                   </div>
                 </div>

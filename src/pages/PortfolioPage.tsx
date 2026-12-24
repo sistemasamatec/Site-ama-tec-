@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ExternalLink, Video, Youtube, Share2, Image as ImageIcon } from 'lucide-react';
+import { ArrowRight, ExternalLink, Video, Share2, Image as ImageIcon } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { PortfolioCardsSkeleton, SkeletonImage } from '../components/Skeleton';
 import { VideoGalleryCard, getConnectedSocialChannels } from '../components/VideoCardPlayer';
+import { SocialBrandIcon, SocialChannelLinks } from '../components/SocialBrandIcons';
 import { DEFAULT_PORTFOLIO_ITEMS } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
 import { subscribePublicPortfolio, subscribePublicVideoGallery } from '../lib/erpService';
@@ -155,8 +156,8 @@ export function PortfolioPage() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 whitespace-nowrap w-fit"
             >
-              <Youtube className="w-4 h-4" />
-              Subscrever Canal YouTube
+              <SocialBrandIcon platform="YouTube" tone="current" className="w-4 h-4 shrink-0" />
+              <span>Subscrever Canal YouTube</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           )}
@@ -236,20 +237,7 @@ export function PortfolioPage() {
                 </p>
               </div>
               {socialChannels.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  {socialChannels.map((ch) => (
-                    <a
-                      key={ch.label}
-                      href={ch.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${ch.accent}`}
-                    >
-                      <span>{ch.label}</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  ))}
-                </div>
+                <SocialChannelLinks channels={socialChannels} compact />
               ) : (
                 <Link
                   to="/contactos"
@@ -265,7 +253,7 @@ export function PortfolioPage() {
               <PortfolioCardsSkeleton count={3} />
             ) : videos.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
-                <Youtube className="w-10 h-10 text-red-600 mx-auto" />
+                <SocialBrandIcon platform="YouTube" className="w-10 h-10 mx-auto" />
                 <h3 className="text-lg font-bold text-[#0B1F3A]">
                   Galeria de Vídeos pronta a receber publicações
                 </h3>
@@ -280,8 +268,8 @@ export function PortfolioPage() {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700"
                     >
-                      <Youtube className="w-4 h-4" />
-                      Visitar Canal no YouTube
+                      <SocialBrandIcon platform="YouTube" tone="current" className="w-4 h-4 shrink-0" />
+                      <span>Visitar Canal no YouTube</span>
                     </a>
                   )}
                   <button

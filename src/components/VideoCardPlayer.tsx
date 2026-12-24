@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Play, Share2, Youtube } from 'lucide-react';
+import { ExternalLink, Play } from 'lucide-react';
+import { SocialBrandIcon } from './SocialBrandIcons';
 import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
@@ -24,34 +25,34 @@ export function getConnectedSocialChannels(settings: SiteSettingsRecord): Connec
     accent: string;
   }> = [
     {
-      label: 'YouTube Oficial',
+      label: 'YouTube',
       platform: 'YouTube',
       url: safeExternalHref(settings.youtubeUrl),
-      accent: 'bg-red-600 text-white hover:bg-red-700',
+      accent: 'bg-white border border-slate-200 text-[#0B1F3A] hover:bg-[#F5F8FB] hover:border-slate-300',
     },
     {
       label: 'Facebook',
       platform: 'Facebook',
       url: safeExternalHref(settings.facebookUrl),
-      accent: 'bg-white border border-slate-300 text-[#0B1F3A] hover:bg-slate-50',
+      accent: 'bg-white border border-slate-200 text-[#0B1F3A] hover:bg-[#F5F8FB] hover:border-slate-300',
     },
     {
       label: 'Instagram',
       platform: 'Instagram',
       url: safeExternalHref(settings.instagramUrl),
-      accent: 'bg-white border border-slate-300 text-[#0B1F3A] hover:bg-slate-50',
+      accent: 'bg-white border border-slate-200 text-[#0B1F3A] hover:bg-[#F5F8FB] hover:border-slate-300',
     },
     {
       label: 'TikTok',
       platform: 'TikTok',
       url: safeExternalHref(settings.tiktokUrl),
-      accent: 'bg-white border border-slate-300 text-[#0B1F3A] hover:bg-slate-50',
+      accent: 'bg-white border border-slate-200 text-[#0B1F3A] hover:bg-[#F5F8FB] hover:border-slate-300',
     },
     {
       label: 'LinkedIn',
       platform: 'LinkedIn',
       url: safeExternalHref(settings.linkedinUrl),
-      accent: 'bg-white border border-slate-300 text-[#0B1F3A] hover:bg-slate-50',
+      accent: 'bg-white border border-slate-200 text-[#0B1F3A] hover:bg-[#F5F8FB] hover:border-slate-300',
     },
   ];
   return raw.filter((c): c is ConnectedSocialChannel => Boolean(c.url));
@@ -103,7 +104,7 @@ export function VideoThumbnailPreview({
         />
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center bg-[#0B1F3A] text-slate-300 gap-2 p-4">
-          <Youtube className="w-10 h-10 text-red-500" />
+          <SocialBrandIcon platform="YouTube" className="w-10 h-10 shrink-0" />
           <span className="text-xs font-semibold text-white text-center line-clamp-2">{video.title}</span>
         </div>
       )}
@@ -134,8 +135,14 @@ export function VideoGalleryCard({
       <VideoThumbnailPreview video={video} isPlaying={isPlaying} onPlay={onPlay} />
       <div className="p-5 sm:p-6 space-y-3 flex-1 flex flex-col justify-between">
         <div className="space-y-2">
-          <p className="text-xs text-slate-500">
-            {video.category} · {video.socialPlatform} ·{' '}
+          <p className="text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
+            <span>{video.category}</span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 font-medium text-[#0B1F3A]">
+              <SocialBrandIcon platform={video.socialPlatform} className="w-3.5 h-3.5 shrink-0" />
+              <span>{video.socialPlatform}</span>
+            </span>
+            <span aria-hidden="true">·</span>
             <span className="tabular-nums">{video.publishedDate}</span>
           </p>
           <h3 className="text-base font-bold text-[#0B1F3A]">{video.title}</h3>
@@ -149,22 +156,22 @@ export function VideoGalleryCard({
               href={getYouTubeWatchUrl(video.youtubeId)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-red-700 hover:underline whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 text-[#0B1F3A] hover:text-red-700 transition-colors whitespace-nowrap"
             >
-              <Youtube className="w-3.5 h-3.5" />
-              YouTube
-              <ExternalLink className="w-3 h-3" />
+              <SocialBrandIcon platform="YouTube" className="w-4 h-4 shrink-0" />
+              <span>YouTube</span>
+              <ExternalLink className="w-3 h-3 text-slate-400" />
             </a>
             {safeSocialPost && (
               <a
                 href={safeSocialPost}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#123E68] hover:underline whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 text-[#0B1F3A] hover:text-[#123E68] transition-colors whitespace-nowrap"
               >
-                <Share2 className="w-3 h-3" />
-                {video.socialPlatform}
-                <ExternalLink className="w-3 h-3" />
+                <SocialBrandIcon platform={video.socialPlatform} className="w-4 h-4 shrink-0" />
+                <span>{video.socialPlatform}</span>
+                <ExternalLink className="w-3 h-3 text-slate-400" />
               </a>
             )}
           </div>

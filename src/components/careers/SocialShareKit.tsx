@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Share2 } from 'lucide-react';
+import { SocialBrandIcon } from '../SocialBrandIcons';
 import { OPPORTUNITY_TYPE_LABELS } from '../../data/careers';
 import type { JobPostingRecord } from '../../types/erp';
 
@@ -65,47 +66,53 @@ export function SocialShareKit({ job }: { job: JobPostingRecord }) {
           href={whatsappHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="px-3 py-2.5 rounded-lg border border-slate-200 bg-[#F5F8FB] hover:bg-[#0B1F3A] hover:text-white hover:border-[#0B1F3A] text-xs font-semibold text-[#0B1F3A] text-center transition-colors whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F5F8FB] hover:border-slate-300 text-xs font-semibold text-[#0B1F3A] transition-colors whitespace-nowrap"
         >
-          WhatsApp Business
+          <SocialBrandIcon platform="WhatsApp" className="w-4 h-4 shrink-0" />
+          <span>WhatsApp Business</span>
         </a>
         <a
           href={facebookHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="px-3 py-2.5 rounded-lg border border-slate-200 bg-[#F5F8FB] hover:bg-[#0B1F3A] hover:text-white hover:border-[#0B1F3A] text-xs font-semibold text-[#0B1F3A] text-center transition-colors whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F5F8FB] hover:border-slate-300 text-xs font-semibold text-[#0B1F3A] transition-colors whitespace-nowrap"
         >
-          Facebook
+          <SocialBrandIcon platform="Facebook" className="w-4 h-4 shrink-0" />
+          <span>Facebook</span>
         </a>
         <a
           href={linkedinHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="px-3 py-2.5 rounded-lg border border-slate-200 bg-[#F5F8FB] hover:bg-[#0B1F3A] hover:text-white hover:border-[#0B1F3A] text-xs font-semibold text-[#0B1F3A] text-center transition-colors whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F5F8FB] hover:border-slate-300 text-xs font-semibold text-[#0B1F3A] transition-colors whitespace-nowrap"
         >
-          LinkedIn
+          <SocialBrandIcon platform="LinkedIn" className="w-4 h-4 shrink-0" />
+          <span>LinkedIn</span>
         </a>
         <a
           href={telegramHref}
           target="_blank"
           rel="noopener noreferrer"
-          className="px-3 py-2.5 rounded-lg border border-slate-200 bg-[#F5F8FB] hover:bg-[#0B1F3A] hover:text-white hover:border-[#0B1F3A] text-xs font-semibold text-[#0B1F3A] text-center transition-colors whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F5F8FB] hover:border-slate-300 text-xs font-semibold text-[#0B1F3A] transition-colors whitespace-nowrap"
         >
-          Telegram
+          <SocialBrandIcon platform="Telegram" className="w-4 h-4 shrink-0" />
+          <span>Telegram</span>
         </a>
         <button
           type="button"
           onClick={() => void copyText(buildShareText(job, trackedUrl('instagram')), 'ig')}
-          className="px-3 py-2.5 rounded-lg border border-slate-200 bg-[#F5F8FB] hover:bg-[#0B1F3A] hover:text-white hover:border-[#0B1F3A] text-xs font-semibold text-[#0B1F3A] text-center transition-colors whitespace-nowrap cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F5F8FB] hover:border-slate-300 text-xs font-semibold text-[#0B1F3A] transition-colors whitespace-nowrap cursor-pointer"
         >
-          {copiedMode === 'ig' ? 'Texto Instagram copiado' : 'Copiar p/ Instagram'}
+          <SocialBrandIcon platform="Instagram" className="w-4 h-4 shrink-0" />
+          <span>{copiedMode === 'ig' ? 'Copiado p/ Instagram' : 'Instagram'}</span>
         </button>
         <button
           type="button"
           onClick={() => void copyText(buildShareText(job, trackedUrl('tiktok')), 'tiktok')}
-          className="px-3 py-2.5 rounded-lg border border-slate-200 bg-[#F5F8FB] hover:bg-[#0B1F3A] hover:text-white hover:border-[#0B1F3A] text-xs font-semibold text-[#0B1F3A] text-center transition-colors whitespace-nowrap cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#F5F8FB] hover:border-slate-300 text-xs font-semibold text-[#0B1F3A] transition-colors whitespace-nowrap cursor-pointer"
         >
-          {copiedMode === 'tiktok' ? 'Texto TikTok copiado' : 'Copiar p/ TikTok'}
+          <SocialBrandIcon platform="TikTok" className="w-4 h-4 shrink-0" />
+          <span>{copiedMode === 'tiktok' ? 'Copiado p/ TikTok' : 'TikTok'}</span>
         </button>
       </div>
 
