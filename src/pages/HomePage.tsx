@@ -18,19 +18,18 @@ import { SEOHead } from '../components/SEOHead';
 import { LocationMap } from '../components/LocationMap';
 import { PortfolioCardsSkeleton, SkeletonImage } from '../components/Skeleton';
 import { SocialBrandIcon } from '../components/SocialBrandIcons';
-import { EQUIPMENT_CATEGORIES, EQUIPMENT_CATALOG } from '../data/catalog';
-import { SERVICES_CATALOG } from '../data/services';
+import { EQUIPMENT_CATEGORIES } from '../data/catalog';
 import { AMA_TEC_INFO, DEFAULT_PORTFOLIO_ITEMS, DEFAULT_SITE_SETTINGS } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
 import { subscribePublicPortfolio } from '../lib/erpService';
-import { isSafeImageUrl, resolveCategoryImage, resolveEquipmentImage } from '../lib/mediaHelpers';
+import { getCategoryFallbackImage, isSafeImageUrl, resolveCategoryImage, resolveEquipmentImage } from '../lib/mediaHelpers';
 import { readSwrCache, writeSwrCache } from '../lib/swrCache';
 import type { PortfolioItemRecord } from '../types/erp';
 
 const HOME_PORTFOLIO_SWR_KEY = 'public_portfolio_showcase';
 
 export function HomePage() {
-  const { settings, trackEvent } = useAppContext();
+  const { settings, services, equipments, trackEvent } = useAppContext();
   const [portfolioShowcase, setPortfolioShowcase] = useState<PortfolioItemRecord[]>(() => {
     return readSwrCache<PortfolioItemRecord[]>(HOME_PORTFOLIO_SWR_KEY) || DEFAULT_PORTFOLIO_ITEMS;
   });
@@ -99,7 +98,7 @@ export function HomePage() {
     },
   ];
 
-  const featuredEquipments = EQUIPMENT_CATALOG.filter((e) =>
+  const featuredEquipments = equipments.filter((e) =>
     [
       'maquinas-lavar-roupa',
       'televisores',
@@ -292,7 +291,7 @@ export function HomePage() {
             to="/servicos"
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#123E68] hover:text-[#0B1F3A]"
           >
-            Ver todos os 10 serviços
+            Ver todos os {services.length} serviços
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
@@ -330,14 +329,14 @@ export function HomePage() {
         <div className="mt-8 bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-[#0B1F3A]">
-              Todas as 10 páginas individuais de serviço
+              Todas as {services.length} páginas individuais de serviço
             </h3>
             <Link to="/servicos" className="text-xs font-semibold text-[#123E68] hover:underline">
               Abrir diretório de serviços →
             </Link>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-            {SERVICES_CATALOG.map((service) => (
+            {services.map((service) => (
               <Link
                 key={service.slug}
                 to={`/servicos/${service.slug}`}
@@ -383,8 +382,11 @@ export function HomePage() {
                 className="group rounded-2xl overflow-hidden border border-slate-200 bg-[#F5F8FB] hover:border-[#123E68] transition-colors flex flex-col"
               >
                 <SkeletonImage
-                  wrapperClassName="aspect-[4/3] bg-slate-200"
+                  wrapperClassName="aspect-[4/3] bg-[#0B1F3A]"
                   src={resolveCategoryImage(cat.id, cat.imageUrl, settings)}
+                  fallbackSrc={getCategoryFallbackImage(cat.id)}
+                  fallbackTitle={cat.label}
+                  smartFit
                   alt={cat.label}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
@@ -409,14 +411,16 @@ export function HomePage() {
                 to={`/equipamentos/${eq.slug}`}
                 className="p-3 rounded-xl border border-slate-200 bg-[#F5F8FB] hover:bg-white hover:border-[#123E68] transition-colors space-y-2"
               >
-                <div className="aspect-[16/10] rounded-lg overflow-hidden bg-slate-200">
-                  <img
-                    src={resolveEquipmentImage(eq, settings)}
-                    alt={eq.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+                <SkeletonImage
+                  wrapperClassName="aspect-[4/3] rounded-lg overflow-hidden bg-[#0B1F3A]"
+                  src={resolveEquipmentImage(eq, settings)}
+                  fallbackSrc={getCategoryFallbackImage(eq.categoryId)}
+                  fallbackTitle={eq.name}
+                  smartFit
+                  alt={eq.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
                 <div>
                   <p className="text-[11px] text-slate-500">{eq.categoryLabel}</p>
                   <p className="text-sm font-bold text-[#0B1F3A] mt-0.5">{eq.name}</p>

@@ -16,6 +16,9 @@ export function Skeleton({ className = '' }: SkeletonProps) {
 interface SkeletonImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   wrapperClassName?: string;
   skeletonClassName?: string;
+  fallbackSrc?: string;
+  fallbackTitle?: string;
+  smartFit?: boolean;
 }
 
 const BLURHASH_PALETTES = [
@@ -51,49 +54,119 @@ export function SkeletonImage({
   className = '',
   src,
   alt,
+  fallbackSrc,
+  fallbackTitle,
+  smartFit = false,
   onLoad,
   onError,
   ...rest
 }: SkeletonImageProps) {
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const [activeSrc, setActiveSrc] = useState<string | undefined>(src);
+  const [triedFallback, setTriedFallback] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const blurStyle = computeBlurHashStyle(String(src || alt || 'amatec'));
+  const [useContain, setUseContain] = useState(false);
+  const blurStyle = computeBlurHashStyle(String(activeSrc || alt || 'amatec'));
+
+  useEffect(() => {
+    setActiveSrc(src);
+    setTriedFallback(false);
+    setFailed(false);
+    setUseContain(false);
+  }, [src]);
 
   useEffect(() => {
     const el = imgRef.current;
-    if (el && el.complete && el.naturalWidth > 0) {
+    if (!activeSrc) {
+      setFailed(true);
       setLoaded(true);
+      return;
+    }
+    if (el && el.complete) {
+      if (el.naturalWidth > 0) {
+        if (smartFit && el.naturalHeight > 0) {
+          setUseContain(el.naturalWidth / el.naturalHeight < 1.25);
+        }
+        setLoaded(true);
+        setFailed(false);
+      } else {
+        setLoaded(false);
+      }
     } else {
       setLoaded(false);
     }
-  }, [src]);
+  }, [activeSrc, smartFit]);
+
+  const effectiveClassName = smartFit
+    ? useContain
+      ? className.replace(/\bobject-cover\b/g, 'object-contain')
+      : className
+    : className;
 
   return (
-    <div className={`relative overflow-hidden ${wrapperClassName}`} style={blurStyle}>
-      {!loaded && (
+    <div
+      className={`relative overflow-hidden ${wrapperClassName}`}
+      style={useContain || failed ? { backgroundColor: '#0B1F3A', ...blurStyle } : blurStyle}
+    >
+      {!loaded && !failed && (
         <div
           aria-hidden="true"
           style={blurStyle}
           className={`absolute inset-0 scale-110 blur-md animate-pulse ${skeletonClassName}`}
         />
       )}
-      <img
-        ref={imgRef}
-        src={src}
-        alt={alt}
-        onLoad={(e) => {
-          setLoaded(true);
-          onLoad?.(e);
-        }}
-        onError={(e) => {
-          setLoaded(true);
-          onError?.(e);
-        }}
-        className={`${className} transition-all duration-300 ease-out ${
-          loaded ? 'opacity-100 blur-0 scale-100' : 'opacity-0 blur-sm scale-[1.03]'
-        }`}
-        {...rest}
-      />
+      {failed ? (
+        <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-white/90">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className="w-7 h-7 text-[#F2B84B] mb-2 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <circle cx="8.5" cy="9.5" r="1.5" />
+            <path d="m21 15-5-5L5 20" />
+          </svg>
+          <p className="text-xs font-semibold line-clamp-2 max-w-[90%]">
+            {fallbackTitle || alt || 'Ama Tec'}
+          </p>
+        </div>
+      ) : (
+        <img
+          ref={imgRef}
+          src={activeSrc}
+          alt={alt}
+          onLoad={(e) => {
+            const el = e.currentTarget;
+            if (smartFit && el.naturalHeight > 0) {
+              setUseContain(el.naturalWidth / el.naturalHeight < 1.25);
+            }
+            setLoaded(true);
+            setFailed(false);
+            onLoad?.(e);
+          }}
+          onError={(e) => {
+            if (fallbackSrc && !triedFallback && activeSrc !== fallbackSrc) {
+              setTriedFallback(true);
+              setUseContain(false);
+              setActiveSrc(fallbackSrc);
+              return;
+            }
+            setFailed(true);
+            setLoaded(true);
+            onError?.(e);
+          }}
+          className={`${effectiveClassName} transition-opacity duration-200 ease-out ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          }`}
+          {...rest}
+        />
+      )}
     </div>
   );
 }

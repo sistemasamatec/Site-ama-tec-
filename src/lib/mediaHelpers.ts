@@ -241,6 +241,38 @@ export function parseEquipmentImagesMap(rawJson?: string): Record<string, string
   }
 }
 
+const LOCAL_CATEGORY_FALLBACKS: Record<EquipmentCategoryId, string> = {
+  domesticos: '/src/assets/images/cat_home_appliances_1796190587702.jpg',
+  'comerciais-industriais': '/src/assets/images/cat_industrial_kitchen_1796190588884.jpg',
+  'eletronica-informatica': '/src/assets/images/cat_electronics_pos_1796190588701.jpg',
+};
+
+const LOCAL_SERVICE_FALLBACKS: Record<string, string> = {
+  'reparacao-electrodomesticos': '/src/assets/images/cat_home_appliances_1796190587702.jpg',
+  'manutencao-preventiva': '/src/assets/images/about_amatec_workshop_1796190589840.jpg',
+  'manutencao-correctiva': '/src/assets/images/hero_amatec_lab_1796190587336.jpg',
+  'instalacao-equipamentos': '/src/assets/images/about_amatec_workshop_1796190589840.jpg',
+  'assistencia-eletronica': '/src/assets/images/hero_amatec_lab_1796190587336.jpg',
+  'reparacao-placas-eletronicas': '/src/assets/images/portfolio_pcb_repair_1796190590033.jpg',
+  'reparacao-placas': '/src/assets/images/portfolio_pcb_repair_1796190590033.jpg',
+  'sistemas-comando': '/src/assets/images/cat_electronics_pos_1796190588701.jpg',
+  'assistencia-industrial': '/src/assets/images/cat_industrial_kitchen_1796190588884.jpg',
+  'assistencia-comercial': '/src/assets/images/cat_industrial_kitchen_1796190588884.jpg',
+  'instalacoes-eletricas': '/src/assets/images/about_amatec_workshop_1796190589840.jpg',
+  'informatica-comercial': '/src/assets/images/cat_electronics_pos_1796190588701.jpg',
+};
+
+export function getCategoryFallbackImage(categoryId: EquipmentCategoryId): string {
+  return LOCAL_CATEGORY_FALLBACKS[categoryId] || '/src/assets/images/hero_amatec_lab_1796190587336.jpg';
+}
+
+export function getServiceFallbackImage(slug?: string): string {
+  if (slug && LOCAL_SERVICE_FALLBACKS[slug]) {
+    return LOCAL_SERVICE_FALLBACKS[slug];
+  }
+  return '/src/assets/images/hero_amatec_lab_1796190587336.jpg';
+}
+
 export function resolveCategoryImage(
   categoryId: EquipmentCategoryId,
   defaultUrl: string,
@@ -255,7 +287,7 @@ export function resolveCategoryImage(
   if (categoryId === 'eletronica-informatica' && isSafeImageUrl(settings.catElectronicsImageUrl)) {
     return settings.catElectronicsImageUrl!.trim();
   }
-  return defaultUrl;
+  return isSafeImageUrl(defaultUrl) ? defaultUrl : getCategoryFallbackImage(categoryId);
 }
 
 export function resolveEquipmentImage(
@@ -283,7 +315,9 @@ export function resolveServiceBannerImage(
   if (specific && isSafeImageUrl(specific)) {
     return specific;
   }
-  return service.defaultBannerImageUrl;
+  return isSafeImageUrl(service.defaultBannerImageUrl)
+    ? service.defaultBannerImageUrl
+    : getServiceFallbackImage(service.slug);
 }
 
 export async function uploadAdminImageFile(file: File, idToken: string): Promise<string> {

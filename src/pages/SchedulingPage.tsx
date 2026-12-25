@@ -11,8 +11,6 @@ import {
 } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { TurnstileWidget } from '../components/TurnstileWidget';
-import { EQUIPMENT_CATALOG, findEquipmentBySlug } from '../data/catalog';
-import { findServiceBySlug } from '../data/services';
 import { ANGOLA_PROVINCES, LUANDA_MUNICIPALITIES } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
@@ -33,10 +31,9 @@ export function SchedulingPage() {
   const equipParam = searchParams.get('equipamento') || '';
   const serviceParam = searchParams.get('servico') || '';
 
-  const preselectedEquip = findEquipmentBySlug(equipParam);
-  const preselectedService = findServiceBySlug(serviceParam);
-
-  const { settings } = useAppContext();
+  const { settings, services, equipments } = useAppContext();
+  const preselectedEquip = equipments.find((e) => e.slug === equipParam);
+  const preselectedService = services.find((s) => s.slug === serviceParam);
   const { showToast } = useToast();
   const portalUrl =
     safeExternalHref((import.meta.env.VITE_ERP_PORTAL_URL || '').trim()) ||
@@ -100,8 +97,8 @@ export function SchedulingPage() {
   }, [preselectedEquip]);
 
   const selectedEquipmentObj = useMemo(
-    () => EQUIPMENT_CATALOG.find((e) => e.slug === equipmentSlug),
-    [equipmentSlug]
+    () => equipments.find((e) => e.slug === equipmentSlug),
+    [equipments, equipmentSlug]
   );
 
   const whatsappDirectHref = `https://wa.me/${settings.whatsappNumber.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
@@ -110,7 +107,7 @@ export function SchedulingPage() {
 
   const handleEquipmentSelect = (slugVal: string) => {
     setEquipmentSlug(slugVal);
-    const found = EQUIPMENT_CATALOG.find((e) => e.slug === slugVal);
+    const found = equipments.find((e) => e.slug === slugVal);
     if (found) {
       setEquipmentCategory(found.categoryLabel);
     }
@@ -588,7 +585,7 @@ export function SchedulingPage() {
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#0B1F3A]"
                 >
                   <option value="">Seleccionar equipamento...</option>
-                  {EQUIPMENT_CATALOG.map((item) => (
+                  {equipments.map((item) => (
                     <option key={item.slug} value={item.slug}>
                       {item.name} — {item.categoryLabel}
                     </option>

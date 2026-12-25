@@ -42,7 +42,7 @@ import { useAppContext } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import { signInWithGoogle, signOutUser } from '../lib/firebase';
 import { EQUIPMENT_CATALOG } from '../data/catalog';
-import { findServiceBySlug, SERVICES_CATALOG } from '../data/services';
+import { SERVICES_CATALOG } from '../data/services';
 import {
   extractYouTubeVideoId,
   getYouTubeThumbnailUrl,
@@ -56,7 +56,12 @@ import {
   uploadAdminImageFile,
 } from '../lib/mediaHelpers';
 import { AdminCareersHrTab } from '../components/careers/AdminCareersHrTab';
+import { AdminServicesCrudTab } from '../components/AdminServicesCrudTab';
+import { AdminEquipmentsCrudTab } from '../components/AdminEquipmentsCrudTab';
+import { AdminSocialProofTab } from '../components/AdminSocialProofTab';
 import {
+  defaultEquipmentToRecord,
+  defaultServiceToRecord,
   deleteAdminUser,
   deleteBlogPostAdmin,
   deletePortfolioItemAdmin,
@@ -69,12 +74,16 @@ import {
   subscribeAdminsList,
   subscribeAuditLogsAdmin,
   subscribePublicBlog,
+  subscribePublicEquipments,
   subscribePublicJobPostings,
   subscribePublicPortfolio,
+  subscribePublicServices,
+  subscribePublicSocialProof,
   subscribePublicVideoGallery,
   toggleBlogPublishAdmin,
   togglePortfolioPublishAdmin,
   toggleVideoPublishAdmin,
+  updateAdminUser,
   updateBlogPostAdmin,
   updatePortfolioItemAdmin,
   updateVideoGalleryItemAdmin,
@@ -94,10 +103,13 @@ import type {
   BlogCategory,
   BlogPostRecord,
   ContactMessageRecord,
+  EquipmentItemRecord,
   JobPostingRecord,
   PortfolioItemRecord,
   ServerMetricsSnapshot,
+  ServiceItemRecord,
   SiteSettingsRecord,
+  SocialProofItemRecord,
   VideoGalleryItemRecord,
   VideoSocialPlatform,
 } from '../types/erp';
@@ -106,25 +118,34 @@ const DEFAULT_ERP_PORTAL_URL = 'https://sistema-ama-tec.vercel.app';
 
 type AdminTab =
   | 'messages'
+  | 'services'
+  | 'equipments'
   | 'careers_hr'
   | 'content'
   | 'youtube_videos'
+  | 'social_proof'
   | 'google_maps'
   | 'site_control'
   | 'brand_logo'
   | 'metrics_team';
 
 export function ErpAdminPage() {
-  const { user, authReady, isAdmin, settings } = useAppContext();
+  const { user, authReady, isAdmin, settings, servicesManaged, equipmentsManaged } = useAppContext();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
   const initialAdminTab = useMemo<AdminTab>(() => {
     const q = searchParams.get('aba') || searchParams.get('tab');
+    if (q === 'servicos') return 'services';
+    if (q === 'equipamentos') return 'equipments';
+    if (q === 'prova-social' || q === 'prova_social' || q === 'social') return 'social_proof';
     const valid: AdminTab[] = [
       'messages',
+      'services',
+      'equipments',
       'careers_hr',
       'content',
       'youtube_videos',
+      'social_proof',
       'google_maps',
       'site_control',
       'brand_logo',
@@ -152,7 +173,10 @@ export function ErpAdminPage() {
   const [portfolioItems, setPortfolioItems] = useState<PortfolioItemRecord[]>([]);
   const [blogPosts, setBlogPosts] = useState<BlogPostRecord[]>([]);
   const [videoItems, setVideoItems] = useState<VideoGalleryItemRecord[]>([]);
+  const [socialProofItems, setSocialProofItems] = useState<SocialProofItemRecord[]>([]);
   const [jobPostings, setJobPostings] = useState<JobPostingRecord[]>([]);
+  const [dbServices, setDbServices] = useState<ServiceItemRecord[]>([]);
+  const [dbEquipments, setDbEquipments] = useState<EquipmentItemRecord[]>([]);
   const [contactMessages, setContactMessages] = useState<ContactMessageRecord[]>([]);
   const [metrics, setMetrics] = useState<ServerMetricsSnapshot | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -216,6 +240,7 @@ export function ErpAdminPage() {
   const [pfEquip, setPfEquip] = useState('');
   const [pfBrand, setPfBrand] = useState('');
   const [pfServiceSlug, setPfServiceSlug] = useState('');
+  const [pfEquipSlug, setPfEquipSlug] = useState('');
   const [pfProblem, setPfProblem] = useState('');
   const [pfIntervention, setPfIntervention] = useState('');
   const [pfResult, setPfResult] = useState('');
@@ -238,6 +263,7 @@ export function ErpAdminPage() {
   const [vidUrl, setVidUrl] = useState('');
   const [vidCategory, setVidCategory] = useState<string>(VIDEO_CATEGORIES[0]);
   const [vidServiceSlug, setVidServiceSlug] = useState('');
+  const [vidEquipSlug, setVidEquipSlug] = useState('');
   const [vidPlatform, setVidPlatform] = useState<VideoSocialPlatform>('YouTube');
   const [vidSocialPostUrl, setVidSocialPostUrl] = useState('');
   const [vidDate, setVidDate] = useState(() => new Date().toISOString().slice(0, 7));
@@ -261,6 +287,7 @@ export function ErpAdminPage() {
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminName, setNewAdminName] = useState('');
   const [newAdminRole, setNewAdminRole] = useState<'admin' | 'technician' | 'staff'>('technician');
+  const [editingAdmin, setEditingAdmin] = useState<AdminUserRecord | null>(null);
 
   // Google Maps link state
   const [mapsResolveLoading, setMapsResolveLoading] = useState(false);
@@ -295,12 +322,27 @@ export function ErpAdminPage() {
     [cfg.serviceBannersJson]
   );
 
+  const effectiveAdminServices = useMemo<ServiceItemRecord[]>(() => {
+    if (servicesManaged) return dbServices;
+    return SERVICES_CATALOG.map((s) => defaultServiceToRecord(s));
+  }, [dbServices, servicesManaged]);
+
+  const effectiveAdminEquipments = useMemo<EquipmentItemRecord[]>(() => {
+    if (equipmentsManaged) return dbEquipments;
+    return EQUIPMENT_CATALOG.map((e) => defaultEquipmentToRecord(e));
+  }, [dbEquipments, equipmentsManaged]);
+
+  const findAdminServiceBySlug = useCallback(
+    (slug?: string) => effectiveAdminServices.find((s) => s.slug === slug),
+    [effectiveAdminServices]
+  );
+
   useEffect(() => {
-    const svc = SERVICES_CATALOG.find((s) => s.slug === selectedServiceSlug);
+    const svc = effectiveAdminServices.find((s) => s.slug === selectedServiceSlug);
     setServiceBannerOverrideUrl(
       serviceBannersMap[selectedServiceSlug] || svc?.defaultBannerImageUrl || ''
     );
-  }, [selectedServiceSlug, serviceBannersMap]);
+  }, [selectedServiceSlug, serviceBannersMap, effectiveAdminServices]);
 
   const loadServerData = useCallback(async () => {
     if (!user) return;
@@ -341,6 +383,9 @@ export function ErpAdminPage() {
     const u7 = subscribeAdminsList(setAdminsList);
     const u8 = subscribePublicVideoGallery(setVideoItems, true);
     const u9 = subscribePublicJobPostings(setJobPostings, true);
+    const u10 = subscribePublicServices(setDbServices, true);
+    const u11 = subscribePublicEquipments(setDbEquipments, true);
+    const u12 = subscribePublicSocialProof(setSocialProofItems, true);
     void loadServerData();
     return () => {
       u3();
@@ -349,6 +394,9 @@ export function ErpAdminPage() {
       u7();
       u8();
       u9();
+      u10();
+      u11();
+      u12();
     };
   }, [authReady, user, isAdmin, loadServerData]);
 
@@ -615,6 +663,7 @@ export function ErpAdminPage() {
         equipmentName: pfEquip.trim(),
         brand: pfBrand.trim(),
         serviceSlug: pfServiceSlug,
+        equipmentSlug: pfEquipSlug,
         problemIdentified: pfProblem.trim(),
         interventionExecuted: pfIntervention.trim(),
         resultSummary: pfResult.trim(),
@@ -625,6 +674,7 @@ export function ErpAdminPage() {
       setPfEquip('');
       setPfBrand('');
       setPfServiceSlug('');
+      setPfEquipSlug('');
       setPfProblem('');
       setPfIntervention('');
       setPfResult('');
@@ -649,6 +699,7 @@ export function ErpAdminPage() {
         equipmentName: editingPf.equipmentName.trim(),
         brand: editingPf.brand,
         serviceSlug: editingPf.serviceSlug || '',
+        equipmentSlug: editingPf.equipmentSlug || '',
         problemIdentified: editingPf.problemIdentified,
         interventionExecuted: editingPf.interventionExecuted,
         resultSummary: editingPf.resultSummary,
@@ -1093,6 +1144,7 @@ export function ErpAdminPage() {
         youtubeUrl: vidUrl.trim(),
         category: vidCategory,
         serviceSlug: vidServiceSlug,
+        equipmentSlug: vidEquipSlug,
         socialPlatform: vidPlatform,
         socialPostUrl: vidSocialPostUrl.trim(),
         description: vidDescription.trim(),
@@ -1102,6 +1154,7 @@ export function ErpAdminPage() {
       setVidTitle('');
       setVidUrl('');
       setVidServiceSlug('');
+      setVidEquipSlug('');
       setVidSocialPostUrl('');
       setVidDescription('');
       notifySuccess('Vídeo do YouTube adicionado à Galeria e à aba do serviço seleccionado.', {
@@ -1144,6 +1197,7 @@ export function ErpAdminPage() {
         youtubeUrl: editingVideo.youtubeUrl.trim(),
         category: editingVideo.category,
         serviceSlug: editingVideo.serviceSlug || '',
+        equipmentSlug: editingVideo.equipmentSlug || '',
         socialPlatform: editingVideo.socialPlatform,
         socialPostUrl: editingVideo.socialPostUrl || '',
         description: editingVideo.description,
@@ -1351,6 +1405,37 @@ export function ErpAdminPage() {
       notifyError(err, 'Não foi possível adicionar o membro administrativo.', {
         toastTitle: 'Erro ao adicionar membro',
         actionKey: 'admin-add',
+      });
+    }
+  };
+
+  const handleSaveEditingAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAdmin) return;
+    if (!editingAdmin.name.trim() || !editingAdmin.email.trim()) {
+      notifyError('Preencha nome e email do membro.', 'Campos em falta.', {
+        toastTitle: 'Campos em falta',
+        actionKey: 'admin-edit',
+      });
+      return;
+    }
+    startAction('admin-edit');
+    try {
+      await updateAdminUser(editingAdmin.uid, {
+        name: editingAdmin.name.trim(),
+        email: editingAdmin.email.trim(),
+        role: editingAdmin.role,
+      });
+      const updatedName = editingAdmin.name.trim();
+      setEditingAdmin(null);
+      notifySuccess(`Membro "${updatedName}" actualizado com sucesso.`, {
+        toastTitle: 'Membro actualizado',
+        actionKey: 'admin-edit',
+      });
+    } catch (err) {
+      notifyError(err, 'Erro ao actualizar membro da equipa.', {
+        toastTitle: 'Erro ao actualizar membro',
+        actionKey: 'admin-edit',
       });
     }
   };
@@ -1586,9 +1671,12 @@ export function ErpAdminPage() {
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 p-1.5 rounded-xl w-fit">
           {[
             { id: 'messages' as const, label: `Mensagens & ERP (${contactMessages.length})` },
+            { id: 'services' as const, label: `Serviços (${effectiveAdminServices.length})` },
+            { id: 'equipments' as const, label: `Equipamentos (${effectiveAdminEquipments.length})` },
             { id: 'careers_hr' as const, label: `Carreiras & RH (${jobPostings.length})` },
             { id: 'content' as const, label: 'Blog & Portfólio' },
             { id: 'youtube_videos' as const, label: `YouTube & Vídeos (${videoItems.length})` },
+            { id: 'social_proof' as const, label: `Prova Social (${socialProofItems.length})` },
             { id: 'google_maps' as const, label: 'Google Maps & Localização' },
             { id: 'site_control' as const, label: 'Imagens, Textos & Contactos' },
             { id: 'brand_logo' as const, label: 'Logotipo da Empresa' },
@@ -1606,6 +1694,59 @@ export function ErpAdminPage() {
             </button>
           ))}
         </div>
+
+        {tab === 'services' && user && (
+          <AdminServicesCrudTab
+            user={user}
+            dbServices={dbServices}
+            servicesManaged={servicesManaged}
+            galleryOptions={galleryOptions}
+            onUploaded={() => void loadServerData()}
+            onFeedback={(msg, variant = 'success') => {
+              if (variant === 'error') {
+                notifyError(msg, msg, { toastTitle: 'Erro em Serviços' });
+              } else {
+                notifySuccess(msg, { toastTitle: 'Serviços actualizados' });
+              }
+            }}
+          />
+        )}
+
+        {tab === 'equipments' && user && (
+          <AdminEquipmentsCrudTab
+            user={user}
+            dbEquipments={dbEquipments}
+            equipmentsManaged={equipmentsManaged}
+            services={effectiveAdminServices}
+            galleryOptions={galleryOptions}
+            onUploaded={() => void loadServerData()}
+            onFeedback={(msg, variant = 'success') => {
+              if (variant === 'error') {
+                notifyError(msg, msg, { toastTitle: 'Erro em Equipamentos' });
+              } else {
+                notifySuccess(msg, { toastTitle: 'Equipamentos actualizados' });
+              }
+            }}
+          />
+        )}
+
+        {tab === 'social_proof' && user && (
+          <AdminSocialProofTab
+            user={user}
+            items={socialProofItems}
+            services={effectiveAdminServices}
+            equipments={effectiveAdminEquipments}
+            galleryOptions={galleryOptions}
+            onUploaded={() => void loadServerData()}
+            onFeedback={(msg, variant = 'success') => {
+              if (variant === 'error') {
+                notifyError(msg, msg, { toastTitle: 'Erro em Prova Social' });
+              } else {
+                notifySuccess(msg, { toastTitle: 'Prova Social actualizada' });
+              }
+            }}
+          />
+        )}
 
         {tab === 'careers_hr' && user && (
           <AdminCareersHrTab
@@ -1753,22 +1894,41 @@ export function ErpAdminPage() {
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Serviço associado (opcional — exibe na aba Imagens do serviço)
-                  </label>
-                  <select
-                    value={pfServiceSlug}
-                    onChange={(e) => setPfServiceSlug(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
-                  >
-                    <option value="">Geral / Detecção automática por palavra-chave</option>
-                    {SERVICES_CATALOG.map((svc) => (
-                      <option key={svc.slug} value={svc.slug}>
-                        {svc.number}. {svc.title}
-                      </option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Serviço associado (opcional)
+                    </label>
+                    <select
+                      value={pfServiceSlug}
+                      onChange={(e) => setPfServiceSlug(e.target.value)}
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+                    >
+                      <option value="">Geral / Automático</option>
+                      {effectiveAdminServices.map((svc) => (
+                        <option key={svc.slug} value={svc.slug}>
+                          {svc.number}. {svc.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Equipamento associado (opcional)
+                    </label>
+                    <select
+                      value={pfEquipSlug}
+                      onChange={(e) => setPfEquipSlug(e.target.value)}
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+                    >
+                      <option value="">Nenhum específico</option>
+                      {effectiveAdminEquipments.map((eq) => (
+                        <option key={eq.slug} value={eq.slug}>
+                          {eq.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <textarea
                   required
@@ -1951,8 +2111,8 @@ export function ErpAdminPage() {
                             <p className="text-sm font-semibold text-[#0B1F3A]">{item.equipmentName}</p>
                             <p className="text-xs text-slate-500">
                               {item.serviceDate} · {item.published ? 'Publicado' : 'Oculto'}
-                              {item.serviceSlug && findServiceBySlug(item.serviceSlug)
-                                ? ` · ${findServiceBySlug(item.serviceSlug)!.shortTitle}`
+                              {item.serviceSlug && findAdminServiceBySlug(item.serviceSlug)
+                                ? ` · ${findAdminServiceBySlug(item.serviceSlug)!.shortTitle}`
                                 : ''}
                             </p>
                           </div>
@@ -2013,22 +2173,40 @@ export function ErpAdminPage() {
                             galleryOptions={galleryOptions}
                             onUploaded={() => void loadServerData()}
                           />
-                          <select
-                            value={editingPf.serviceSlug || ''}
-                            onChange={(e) =>
-                              setEditingPf((prev) =>
-                                prev ? { ...prev, serviceSlug: e.target.value } : prev
-                              )
-                            }
-                            className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
-                          >
-                            <option value="">Geral / Detecção automática</option>
-                            {SERVICES_CATALOG.map((svc) => (
-                              <option key={svc.slug} value={svc.slug}>
-                                {svc.number}. {svc.title}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <select
+                              value={editingPf.serviceSlug || ''}
+                              onChange={(e) =>
+                                setEditingPf((prev) =>
+                                  prev ? { ...prev, serviceSlug: e.target.value } : prev
+                                )
+                              }
+                              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+                            >
+                              <option value="">Serviço: Automático</option>
+                              {effectiveAdminServices.map((svc) => (
+                                <option key={svc.slug} value={svc.slug}>
+                                  {svc.number}. {svc.title}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={editingPf.equipmentSlug || ''}
+                              onChange={(e) =>
+                                setEditingPf((prev) =>
+                                  prev ? { ...prev, equipmentSlug: e.target.value } : prev
+                                )
+                              }
+                              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+                            >
+                              <option value="">Equipamento: Nenhum</option>
+                              {effectiveAdminEquipments.map((eq) => (
+                                <option key={eq.slug} value={eq.slug}>
+                                  {eq.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                           <textarea
                             rows={2}
                             value={editingPf.interventionExecuted}
@@ -2562,13 +2740,22 @@ export function ErpAdminPage() {
 
             {user && (
               <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5">
-                <div>
-                  <h3 className="text-base font-bold text-[#0B1F3A]">
-                    Banner Principal por Serviço (10 páginas de serviço)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Personalize o banner principal exibido no topo de cada aba de serviço (`/servicos/...`).
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-[#0B1F3A]">
+                      Banner Principal por Serviço ({effectiveAdminServices.length} serviços)
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Personalize o banner principal exibido no topo de cada aba de serviço (`/servicos/...`).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('services')}
+                    className="px-3.5 py-2 rounded-lg border border-slate-300 bg-[#F5F8FB] text-xs font-semibold text-[#0B1F3A] hover:bg-white hover:border-[#123E68] whitespace-nowrap w-fit cursor-pointer"
+                  >
+                    Adicionar / Editar / Apagar Serviços →
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
@@ -2581,7 +2768,7 @@ export function ErpAdminPage() {
                       onChange={(e) => setSelectedServiceSlug(e.target.value)}
                       className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
                     >
-                      {SERVICES_CATALOG.map((svc) => (
+                      {effectiveAdminServices.map((svc) => (
                         <option key={svc.slug} value={svc.slug}>
                           {svc.number}. {svc.title}
                         </option>
@@ -2803,8 +2990,6 @@ export function ErpAdminPage() {
                   />
                   <Link
                     to="/portfolio?aba=videos"
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#123E68] hover:underline"
                   >
                     Ver aba Vídeos na Galeria
@@ -2883,22 +3068,34 @@ export function ErpAdminPage() {
                         className="px-3 py-2 text-xs rounded-lg border border-slate-300 tabular-nums"
                       />
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <select
                         value={editingVideo.serviceSlug || ''}
                         onChange={(e) => setEditingVideo({ ...editingVideo, serviceSlug: e.target.value })}
                         className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
                       >
-                        <option value="">Serviço associado: Automático / Geral</option>
-                        {SERVICES_CATALOG.map((svc) => (
+                        <option value="">Serviço: Automático</option>
+                        {effectiveAdminServices.map((svc) => (
                           <option key={svc.slug} value={svc.slug}>
                             {svc.number}. {svc.title}
                           </option>
                         ))}
                       </select>
+                      <select
+                        value={editingVideo.equipmentSlug || ''}
+                        onChange={(e) => setEditingVideo({ ...editingVideo, equipmentSlug: e.target.value })}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
+                      >
+                        <option value="">Equipamento: Nenhum</option>
+                        {effectiveAdminEquipments.map((eq) => (
+                          <option key={eq.slug} value={eq.slug}>
+                            {eq.name}
+                          </option>
+                        ))}
+                      </select>
                       <input
                         type="url"
-                        placeholder="Link na rede social (Instagram/TikTok/Facebook/LinkedIn — opcional)"
+                        placeholder="Link na rede social (opcional)"
                         value={editingVideo.socialPostUrl || ''}
                         onChange={(e) => setEditingVideo({ ...editingVideo, socialPostUrl: e.target.value })}
                         className="px-3 py-2 text-xs rounded-lg border border-slate-300"
@@ -2994,22 +3191,34 @@ export function ErpAdminPage() {
                         className="px-3 py-2 text-xs rounded-lg border border-slate-300 tabular-nums"
                       />
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <select
                         value={vidServiceSlug}
                         onChange={(e) => setVidServiceSlug(e.target.value)}
                         className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
                       >
-                        <option value="">Serviço associado: Automático / Geral</option>
-                        {SERVICES_CATALOG.map((svc) => (
+                        <option value="">Serviço: Automático</option>
+                        {effectiveAdminServices.map((svc) => (
                           <option key={svc.slug} value={svc.slug}>
                             {svc.number}. {svc.title}
                           </option>
                         ))}
                       </select>
+                      <select
+                        value={vidEquipSlug}
+                        onChange={(e) => setVidEquipSlug(e.target.value)}
+                        className="px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white"
+                      >
+                        <option value="">Equipamento: Nenhum</option>
+                        {effectiveAdminEquipments.map((eq) => (
+                          <option key={eq.slug} value={eq.slug}>
+                            {eq.name}
+                          </option>
+                        ))}
+                      </select>
                       <input
                         type="url"
-                        placeholder="Link na rede social (Instagram/TikTok/Facebook/LinkedIn — opcional)"
+                        placeholder="Link na rede social (opcional)"
                         value={vidSocialPostUrl}
                         onChange={(e) => setVidSocialPostUrl(e.target.value)}
                         className="px-3 py-2 text-xs rounded-lg border border-slate-300"
@@ -3076,8 +3285,8 @@ export function ErpAdminPage() {
                             <p className="text-slate-500 truncate">
                               {vid.category} · {vid.socialPlatform} · {vid.publishedDate} ·{' '}
                               {vid.published ? 'Publicado' : 'Oculto'}
-                              {vid.serviceSlug && findServiceBySlug(vid.serviceSlug)
-                                ? ` · ${findServiceBySlug(vid.serviceSlug)!.shortTitle}`
+                              {vid.serviceSlug && findAdminServiceBySlug(vid.serviceSlug)
+                                ? ` · ${findAdminServiceBySlug(vid.serviceSlug)!.shortTitle}`
                                 : ''}
                             </p>
                           </div>
@@ -3305,8 +3514,6 @@ export function ErpAdminPage() {
               <div className="pt-2">
                 <Link
                   to="/contactos?aba=mapa"
-                  target="_blank"
-                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#123E68] hover:underline"
                 >
                   <span>Abrir aba Google Maps no site público</span>
@@ -3575,24 +3782,93 @@ export function ErpAdminPage() {
                   <span className="font-mono font-semibold text-[#123E68]">admin</span>
                 </div>
                 {adminsList.map((adm) => (
-                  <div key={adm.uid} className="py-2.5 flex items-center justify-between">
-                    <div>
-                      <p className="font-semibold text-[#0B1F3A]">{adm.name}</p>
-                      <p className="text-slate-600">
-                        {adm.email} · UID: {adm.uid}
-                      </p>
+                  <div key={adm.uid} className="py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-[#0B1F3A]">{adm.name}</p>
+                        <p className="text-slate-600">
+                          {adm.email} · UID: {adm.uid}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[#123E68]">{adm.role}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingAdmin(editingAdmin?.uid === adm.uid ? null : { ...adm })
+                          }
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-[#0B1F3A] cursor-pointer"
+                          title="Editar membro"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAdminUser(adm)}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700 cursor-pointer"
+                          title="Revogar acesso"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-[#123E68]">{adm.role}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteAdminUser(adm)}
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-red-700 cursor-pointer"
-                        title="Revogar acesso"
+                    {editingAdmin && editingAdmin.uid === adm.uid && (
+                      <form
+                        onSubmit={handleSaveEditingAdmin}
+                        className="p-3 rounded-xl bg-[#F5F8FB] border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-2 items-center"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                        <input
+                          type="text"
+                          required
+                          value={editingAdmin.name}
+                          onChange={(e) =>
+                            setEditingAdmin({ ...editingAdmin, name: e.target.value })
+                          }
+                          placeholder="Nome"
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+                        />
+                        <input
+                          type="email"
+                          required
+                          value={editingAdmin.email}
+                          onChange={(e) =>
+                            setEditingAdmin({ ...editingAdmin, email: e.target.value })
+                          }
+                          placeholder="Email"
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+                        />
+                        <select
+                          value={editingAdmin.role}
+                          onChange={(e) =>
+                            setEditingAdmin({
+                              ...editingAdmin,
+                              role: e.target.value as 'admin' | 'technician' | 'staff',
+                            })
+                          }
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+                        >
+                          <option value="admin">Admin</option>
+                          <option value="technician">Técnico</option>
+                          <option value="staff">Staff</option>
+                        </select>
+                        <div className="flex items-center gap-1.5">
+                          <ActionSaveButton
+                            status={getButtonStatus('admin-edit')}
+                            idleLabel="Guardar"
+                            savingLabel="A guardar..."
+                            successLabel="Guardado!"
+                            className="px-3 py-1.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setEditingAdmin(null)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </div>
                 ))}
               </div>

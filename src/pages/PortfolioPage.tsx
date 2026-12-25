@@ -1,29 +1,48 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ExternalLink, Video, Share2, Image as ImageIcon } from 'lucide-react';
+import { ArrowRight, ExternalLink, Video, Share2, Image as ImageIcon, Link2 } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { PortfolioCardsSkeleton, SkeletonImage } from '../components/Skeleton';
 import { VideoGalleryCard, getConnectedSocialChannels } from '../components/VideoCardPlayer';
 import { SocialBrandIcon, SocialChannelLinks } from '../components/SocialBrandIcons';
+import { InlineSocialProofForm } from '../components/InlineSocialProofForm';
+import { SOCIAL_PROOF_PLATFORMS, SocialProofCard } from '../components/SocialProofCard';
 import { DEFAULT_PORTFOLIO_ITEMS } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
-import { subscribePublicPortfolio, subscribePublicVideoGallery } from '../lib/erpService';
+import {
+  subscribePublicPortfolio,
+  subscribePublicSocialProof,
+  subscribePublicVideoGallery,
+} from '../lib/erpService';
 import { safeExternalHref } from '../lib/mediaHelpers';
 import { readSwrCache, writeSwrCache } from '../lib/swrCache';
-import type { PortfolioItemRecord, VideoGalleryItemRecord } from '../types/erp';
+import type {
+  PortfolioItemRecord,
+  SocialProofItemRecord,
+  SocialProofPlatform,
+  VideoGalleryItemRecord,
+} from '../types/erp';
 
 const PORTFOLIO_SWR_KEY = 'public_portfolio_all';
 const VIDEO_GALLERY_SWR_KEY = 'public_video_gallery_all';
+const SOCIAL_PROOF_SWR_KEY = 'public_social_proof_all';
+
+type PortfolioTabKey = 'photos' | 'videos' | 'social_proof';
+
+function normalizePortfolioTab(raw: string | null): PortfolioTabKey {
+  if (raw === 'videos') return 'videos';
+  if (raw === 'prova-social' || raw === 'prova_social' || raw === 'social') return 'social_proof';
+  return 'photos';
+}
 
 export function PortfolioPage() {
   const { settings } = useAppContext();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('aba') === 'videos' || searchParams.get('tab') === 'videos'
-    ? 'videos'
-    : 'photos';
+  const initialTab = normalizePortfolioTab(searchParams.get('aba') || searchParams.get('tab'));
 
-  const [activeTab, setActiveTab] = useState<'photos' | 'videos'>(initialTab);
+  const [activeTab, setActiveTab] = useState<PortfolioTabKey>(initialTab);
   const [playingVideoId, setPlayingVideoId] = useState<string | null>(null);
+  const [proofPlatformFilter, setProofPlatformFilter] = useState<SocialProofPlatform | 'todos'>('todos');
 
   const [items, setItems] = useState<PortfolioItemRecord[]>(() => {
     return readSwrCache<PortfolioItemRecord[]>(PORTFOLIO_SWR_KEY) || DEFAULT_PORTFOLIO_ITEMS;
@@ -39,12 +58,17 @@ export function PortfolioPage() {
     Boolean(readSwrCache<VideoGalleryItemRecord[]>(VIDEO_GALLERY_SWR_KEY))
   );
 
+  const [socialProofItems, setSocialProofItems] = useState<SocialProofItemRecord[]>(() => {
+    return readSwrCache<SocialProofItemRecord[]>(SOCIAL_PROOF_SWR_KEY) || [];
+  });
+  const [socialProofLoaded, setSocialProofLoaded] = useState(() =>
+    Boolean(readSwrCache<SocialProofItemRecord[]>(SOCIAL_PROOF_SWR_KEY))
+  );
+
   useEffect(() => {
     const qTab = searchParams.get('aba') || searchParams.get('tab');
-    if (qTab === 'videos') {
-      setActiveTab('videos');
-    } else if (qTab === 'fotos') {
-      setActiveTab('photos');
+    if (qTab) {
+      setActiveTab(normalizePortfolioTab(qTab));
     }
   }, [searchParams]);
 
@@ -52,6 +76,7 @@ export function PortfolioPage() {
     const fallbackTimer = window.setTimeout(() => {
       setLoaded(true);
       setVideosLoaded(true);
+      setSocialProofLoaded(true);
     }, 1200);
 
     const unsubPortfolio = subscribePublicPortfolio((remote) => {
@@ -68,27 +93,43 @@ export function PortfolioPage() {
       setVideosLoaded(true);
     });
 
+    const unsubSocialProof = subscribePublicSocialProof((remote) => {
+      setSocialProofItems(remote);
+      writeSwrCache(SOCIAL_PROOF_SWR_KEY, remote);
+      setSocialProofLoaded(true);
+    });
+
     return () => {
       window.clearTimeout(fallbackTimer);
       unsubPortfolio();
       unsubVideos();
+      unsubSocialProof();
     };
   }, []);
 
-  const switchTab = (next: 'photos' | 'videos') => {
+  const switchTab = (next: PortfolioTabKey) => {
     setActiveTab(next);
     setPlayingVideoId(null);
+    const nextParams = new URLSearchParams(searchParams);
     if (next === 'videos') {
-      searchParams.set('aba', 'videos');
-      searchParams.delete('tab');
+      nextParams.set('aba', 'videos');
+      nextParams.delete('tab');
+    } else if (next === 'social_proof') {
+      nextParams.set('aba', 'prova-social');
+      nextParams.delete('tab');
     } else {
-      searchParams.delete('aba');
-      searchParams.delete('tab');
+      nextParams.delete('aba');
+      nextParams.delete('tab');
     }
-    setSearchParams(searchParams, { replace: true });
+    setSearchParams(nextParams, { replace: true });
   };
 
   const socialChannels = useMemo(() => getConnectedSocialChannels(settings), [settings]);
+
+  const filteredSocialProof = useMemo(() => {
+    if (proofPlatformFilter === 'todos') return socialProofItems;
+    return socialProofItems.filter((item) => item.platform === proofPlatformFilter);
+  }, [socialProofItems, proofPlatformFilter]);
 
   return (
     <>
@@ -146,6 +187,20 @@ export function PortfolioPage() {
             >
               <Video className="w-3.5 h-3.5" />
               Vídeos — YouTube & Redes Sociais ({videos.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'social_proof'}
+              onClick={() => switchTab('social_proof')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                activeTab === 'social_proof'
+                  ? 'bg-[#0B1F3A] text-white'
+                  : 'text-slate-600 hover:text-[#0B1F3A]'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              Prova Social · Redes ({socialProofItems.length})
             </button>
           </div>
 
@@ -294,6 +349,112 @@ export function PortfolioPage() {
                     />
                   );
                 })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'social_proof' && (
+          <div className="space-y-8">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-lg font-bold text-[#0B1F3A] flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-[#123E68]" />
+                  Prova Social & Arquivos das Redes Sociais
+                </h2>
+                <p className="text-xs text-slate-600 max-w-2xl">
+                  Ligações directas para publicações reais, reels, avaliações e registos arquivados das redes sociais oficiais da Ama Tec.
+                </p>
+              </div>
+              {socialChannels.length > 0 ? (
+                <SocialChannelLinks channels={socialChannels} compact />
+              ) : (
+                <Link
+                  to="/contactos"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 w-fit whitespace-nowrap"
+                >
+                  Ver canais de contacto
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
+            </div>
+
+            <InlineSocialProofForm contextLabel="Portfólio & Prova Social" />
+
+            {socialProofItems.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 p-1.5 rounded-xl w-fit">
+                <button
+                  type="button"
+                  onClick={() => setProofPlatformFilter('todos')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    proofPlatformFilter === 'todos'
+                      ? 'bg-[#0B1F3A] text-white'
+                      : 'text-slate-600 hover:text-[#0B1F3A]'
+                  }`}
+                >
+                  Todas ({socialProofItems.length})
+                </button>
+                {SOCIAL_PROOF_PLATFORMS.map((p) => {
+                  const count = socialProofItems.filter((i) => i.platform === p).length;
+                  if (count === 0 && proofPlatformFilter !== p) return null;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setProofPlatformFilter(p)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        proofPlatformFilter === p
+                          ? 'bg-[#0B1F3A] text-white'
+                          : 'text-slate-600 hover:text-[#0B1F3A]'
+                      }`}
+                    >
+                      <SocialBrandIcon
+                        platform={p}
+                        tone={proofPlatformFilter === p ? 'current' : 'brand'}
+                        className="w-3.5 h-3.5 shrink-0"
+                      />
+                      <span>
+                        {p} ({count})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {!socialProofLoaded ? (
+              <PortfolioCardsSkeleton count={3} />
+            ) : filteredSocialProof.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
+                <Link2 className="w-10 h-10 text-[#123E68] mx-auto" />
+                <h3 className="text-lg font-bold text-[#0B1F3A]">
+                  Links de prova social prontos a publicar
+                </h3>
+                <p className="text-sm text-slate-600 max-w-xl mx-auto">
+                  Os links e capturas das redes sociais (Instagram, Facebook, TikTok, YouTube, LinkedIn, Google e WhatsApp) adicionados no painel administrativo aparecem aqui automaticamente.
+                </p>
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => switchTab('photos')}
+                    className="px-4 py-2.5 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 cursor-pointer"
+                  >
+                    Ver Fotografias & Trabalhos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('videos')}
+                    className="px-4 py-2.5 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 cursor-pointer"
+                  >
+                    Ver Vídeos
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredSocialProof.map((item) => (
+                  <SocialProofCard key={item.id || `${item.platform}-${item.title}`} item={item} />
+                ))}
               </div>
             )}
           </div>

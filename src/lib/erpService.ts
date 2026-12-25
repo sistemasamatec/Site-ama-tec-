@@ -10,6 +10,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -17,14 +18,27 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
+import { SERVICES_CATALOG, type ServicePageData } from '../data/services';
+import {
+  EQUIPMENT_CATALOG,
+  EQUIPMENT_CATEGORIES,
+  type EquipmentCategoryId,
+  type EquipmentItem,
+} from '../data/catalog';
 import { extractYouTubeVideoId, safeExternalHref } from './mediaHelpers';
 import type {
   AdminUserRecord,
   AuditLogRecord,
   BlogPostRecord,
+  EquipmentItemRecord,
   JobPostingRecord,
   PortfolioItemRecord,
+  ServiceFaqItem,
+  ServiceItemRecord,
   SiteSettingsRecord,
+  SocialProofItemRecord,
+  SocialProofPlatform,
+  SocialProofType,
   VideoGalleryItemRecord,
 } from '../types/erp';
 
@@ -88,6 +102,7 @@ export async function savePortfolioItemAdmin(
       equipmentName: cleanStr(item.equipmentName, 140),
       brand: cleanStr(item.brand, 80),
       serviceSlug: cleanStr(item.serviceSlug, 80),
+      equipmentSlug: cleanStr(item.equipmentSlug, 80),
       problemIdentified: cleanStr(item.problemIdentified, 1000),
       interventionExecuted: cleanStr(item.interventionExecuted, 1500),
       resultSummary: cleanStr(item.resultSummary, 600),
@@ -137,6 +152,7 @@ export async function updatePortfolioItemAdmin(
     if (patch.equipmentName !== undefined) payload.equipmentName = cleanStr(patch.equipmentName, 140);
     if (patch.brand !== undefined) payload.brand = cleanStr(patch.brand, 80);
     if (patch.serviceSlug !== undefined) payload.serviceSlug = cleanStr(patch.serviceSlug, 80);
+    if (patch.equipmentSlug !== undefined) payload.equipmentSlug = cleanStr(patch.equipmentSlug, 80);
     if (patch.problemIdentified !== undefined) payload.problemIdentified = cleanStr(patch.problemIdentified, 1000);
     if (patch.interventionExecuted !== undefined) payload.interventionExecuted = cleanStr(patch.interventionExecuted, 1500);
     if (patch.resultSummary !== undefined) payload.resultSummary = cleanStr(patch.resultSummary, 600);
@@ -218,6 +234,12 @@ export async function saveSiteSettingsAdmin(settings: SiteSettingsRecord): Promi
       settings.googleMapsLng >= -180 &&
       settings.googleMapsLng <= 180
         ? { googleMapsLng: settings.googleMapsLng }
+        : {}),
+      ...(typeof settings.servicesManaged === 'boolean'
+        ? { servicesManaged: settings.servicesManaged }
+        : {}),
+      ...(typeof settings.equipmentsManaged === 'boolean'
+        ? { equipmentsManaged: settings.equipmentsManaged }
         : {}),
       updatedAt: serverTimestamp(),
     });
@@ -303,6 +325,23 @@ export async function saveAdminUser(admin: Omit<AdminUserRecord, 'id' | 'created
   }
 }
 
+export async function updateAdminUser(
+  uid: string,
+  patch: Pick<AdminUserRecord, 'name' | 'email' | 'role'>
+): Promise<void> {
+  const cleanUid = cleanStr(uid, 128);
+  const path = `admins/${cleanUid}`;
+  try {
+    await updateDoc(doc(db, 'admins', cleanUid), {
+      email: cleanStr(patch.email, 200),
+      name: cleanStr(patch.name, 120),
+      role: patch.role,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteAdminUser(uid: string): Promise<void> {
   const path = `admins/${uid}`;
   try {
@@ -353,6 +392,7 @@ export async function saveVideoGalleryItemAdmin(
       youtubeId,
       category: cleanStr(item.category, 80) || 'Reparações & Bancada',
       serviceSlug: cleanStr(item.serviceSlug, 80),
+      equipmentSlug: cleanStr(item.equipmentSlug, 80),
       socialPlatform: item.socialPlatform || 'YouTube',
       socialPostUrl: cleanStr(trimmedSocial, 300),
       description: cleanStr(item.description, 600),
@@ -384,6 +424,7 @@ export async function updateVideoGalleryItemAdmin(
     }
     if (patch.category !== undefined) payload.category = cleanStr(patch.category, 80);
     if (patch.serviceSlug !== undefined) payload.serviceSlug = cleanStr(patch.serviceSlug, 80);
+    if (patch.equipmentSlug !== undefined) payload.equipmentSlug = cleanStr(patch.equipmentSlug, 80);
     if (patch.socialPlatform !== undefined) payload.socialPlatform = patch.socialPlatform;
     if (patch.socialPostUrl !== undefined) {
       const trimmedSocial = patch.socialPostUrl.trim();
@@ -587,6 +628,662 @@ export async function recordJobAuditLogAdmin(
   try {
     await setDoc(doc(db, 'audit_logs', id), {
       entityType: 'job',
+      entityId: cleanStr(entityId, 128),
+      action: cleanStr(action, 80),
+      actorUid: cleanStr(actorUid, 128),
+      actorEmail: cleanStr(actorEmail, 200),
+      details: cleanStr(details, 1000),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `audit_logs/${id}`);
+  }
+}
+
+// ============================================================
+// SERVIÇOS — CRUD Completo (/services/{serviceId})
+// ============================================================
+
+export function normalizeServiceSlug(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 128);
+}
+
+function cleanFaqList(faqs: ServiceFaqItem[] | undefined): ServiceFaqItem[] {
+  if (!Array.isArray(faqs)) return [];
+  return faqs
+    .map((f) => ({
+      question: cleanStr(f?.question, 240),
+      answer: cleanStr(f?.answer, 800),
+    }))
+    .filter((f) => f.question.length > 0 && f.answer.length > 0)
+    .slice(0, 20);
+}
+
+export function defaultServiceToRecord(svc: ServicePageData): ServiceItemRecord {
+  return {
+    id: svc.slug,
+    slug: svc.slug,
+    number: svc.number,
+    title: svc.title,
+    shortTitle: svc.shortTitle,
+    intro: svc.intro,
+    description: svc.description,
+    defaultBannerImageUrl: svc.defaultBannerImageUrl,
+    defaultVideoCategories: [...svc.defaultVideoCategories],
+    matchKeywords: [...svc.matchKeywords],
+    coveredEquipments: [...svc.coveredEquipments],
+    relatedEquipmentSlugs: [...svc.relatedEquipmentSlugs],
+    evaluatedProblems: [...svc.evaluatedProblems],
+    processSteps: [...svc.processSteps],
+    benefits: [...svc.benefits],
+    faqs: svc.faqs.map((f) => ({ ...f })),
+    seoTitle: svc.seoTitle,
+    seoDescription: svc.seoDescription,
+    published: true,
+    isDefaultSource: true,
+  };
+}
+
+function serializeServicePayload(
+  svc: Omit<ServiceItemRecord, 'id' | 'isDefaultSource' | 'createdAt' | 'updatedAt'>,
+  fallbackSlug: string
+) {
+  const slug = normalizeServiceSlug(svc.slug || svc.title) || fallbackSlug;
+  return {
+    slug,
+    number: cleanStr(svc.number, 8) || '01',
+    title: cleanStr(svc.title, 160),
+    shortTitle: cleanStr(svc.shortTitle || svc.title, 80),
+    intro: cleanStr(svc.intro, 400),
+    description: cleanStr(svc.description, 4000),
+    defaultBannerImageUrl: cleanStr(
+      svc.defaultBannerImageUrl || '/src/assets/images/cat_home_appliances_1796190587702.jpg',
+      400
+    ),
+    defaultVideoCategories: cleanStringList(svc.defaultVideoCategories, 15, 80),
+    matchKeywords: cleanStringList(svc.matchKeywords, 30, 80),
+    coveredEquipments: cleanStringList(svc.coveredEquipments, 30, 140),
+    relatedEquipmentSlugs: cleanStringList(svc.relatedEquipmentSlugs, 30, 80),
+    evaluatedProblems: cleanStringList(svc.evaluatedProblems, 30, 200),
+    processSteps: cleanStringList(svc.processSteps, 20, 220),
+    benefits: cleanStringList(svc.benefits, 20, 220),
+    faqs: cleanFaqList(svc.faqs),
+    seoTitle: cleanStr(svc.seoTitle || `${svc.title} | Ama Tec`, 180),
+    seoDescription: cleanStr(svc.seoDescription || svc.intro, 320),
+    published: Boolean(svc.published),
+  };
+}
+
+function sortServicesByNumber(items: ServiceItemRecord[]): ServiceItemRecord[] {
+  return [...items].sort((a, b) => {
+    const na = Number.parseInt(a.number, 10);
+    const nb = Number.parseInt(b.number, 10);
+    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+    return (a.number || '').localeCompare(b.number || '') || a.title.localeCompare(b.title);
+  });
+}
+
+export function subscribePublicServices(
+  cb: (items: ServiceItemRecord[]) => void,
+  includeDrafts = false
+): Unsubscribe {
+  const q = includeDrafts
+    ? query(collection(db, 'services'), limit(100))
+    : query(collection(db, 'services'), where('published', '==', true), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as ServiceItemRecord),
+      }));
+      cb(sortServicesByNumber(items));
+    },
+    (err) => {
+      if (!includeDrafts) {
+        cb([]);
+        return;
+      }
+      cb([]);
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'services');
+      } catch {
+        // Admin UI mostra o erro sem bloquear o ecrã
+      }
+    }
+  );
+}
+
+async function markServicesManagedInSettings(): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'site_settings', 'general'), {
+      servicesManaged: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Se site_settings/general ainda não existir, ignora silenciosamente
+  }
+}
+
+export async function seedDefaultServicesToFirestoreAdmin(
+  excludeSlug?: string
+): Promise<number> {
+  const targets = SERVICES_CATALOG.filter((s) => s.slug !== excludeSlug);
+  const batch = writeBatch(db);
+  for (const svc of targets) {
+    const payload = serializeServicePayload(defaultServiceToRecord(svc), svc.slug);
+    batch.set(doc(db, 'services', payload.slug), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  try {
+    await batch.commit();
+    await markServicesManagedInSettings();
+    return targets.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'services');
+  }
+}
+
+export async function saveServiceItemAdmin(
+  item: Omit<ServiceItemRecord, 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const slug = normalizeServiceSlug(item.slug || item.title);
+  if (!slug || slug.length < 2) {
+    throw new Error('Defina um identificador (slug) válido com pelo menos 2 caracteres.');
+  }
+  const id = normalizeServiceSlug(item.id || slug) || `svc-${Date.now()}`;
+  const path = `services/${id}`;
+  const payload = serializeServicePayload({ ...item, slug }, slug);
+  try {
+    await setDoc(doc(db, 'services', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await markServicesManagedInSettings();
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function updateServiceItemAdmin(
+  serviceId: string,
+  item: Omit<ServiceItemRecord, 'id' | 'createdAt' | 'updatedAt'>
+): Promise<void> {
+  const path = `services/${serviceId}`;
+  const payload = serializeServicePayload(item, serviceId);
+  try {
+    await updateDoc(doc(db, 'services', serviceId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+    await markServicesManagedInSettings();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleServicePublishAdmin(
+  serviceId: string,
+  published: boolean
+): Promise<void> {
+  const path = `services/${serviceId}`;
+  try {
+    await updateDoc(doc(db, 'services', serviceId), {
+      published,
+      updatedAt: serverTimestamp(),
+    });
+    await markServicesManagedInSettings();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteServiceItemAdmin(serviceId: string): Promise<void> {
+  const path = `services/${serviceId}`;
+  try {
+    await deleteDoc(doc(db, 'services', serviceId));
+    await markServicesManagedInSettings();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function recordServiceAuditLogAdmin(
+  actorUid: string,
+  actorEmail: string | undefined,
+  entityId: string,
+  action: string,
+  details: string
+): Promise<void> {
+  const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    await setDoc(doc(db, 'audit_logs', id), {
+      entityType: 'service',
+      entityId: cleanStr(entityId, 128),
+      action: cleanStr(action, 80),
+      actorUid: cleanStr(actorUid, 128),
+      actorEmail: cleanStr(actorEmail, 200),
+      details: cleanStr(details, 1000),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `audit_logs/${id}`);
+  }
+}
+
+// ============================================================
+// EQUIPAMENTOS (33+) — CRUD Completo (/equipments/{equipmentId})
+// ============================================================
+
+function getCategoryLabelById(catId: EquipmentCategoryId): string {
+  return EQUIPMENT_CATEGORIES.find((c) => c.id === catId)?.label || 'Equipamentos Domésticos';
+}
+
+export function inferDefaultServiceSlugsForEquipment(
+  eq: Pick<EquipmentItem, 'slug' | 'categoryId'>
+): string[] {
+  const explicit = SERVICES_CATALOG.filter((s) => s.relatedEquipmentSlugs.includes(eq.slug)).map(
+    (s) => s.slug
+  );
+  if (explicit.length > 0) return explicit;
+  if (eq.categoryId === 'domesticos') {
+    return ['reparacao-electrodomesticos', 'manutencao-correctiva', 'instalacao-equipamentos'];
+  }
+  if (eq.categoryId === 'comerciais-industriais') {
+    return ['assistencia-industrial', 'assistencia-comercial', 'manutencao-preventiva'];
+  }
+  return ['assistencia-eletronica', 'reparacao-placas', 'informatica-comercial'];
+}
+
+export function defaultEquipmentToRecord(eq: EquipmentItem): EquipmentItemRecord {
+  return {
+    id: eq.slug,
+    slug: eq.slug,
+    name: eq.name,
+    categoryId: eq.categoryId,
+    categoryLabel: eq.categoryLabel,
+    shortDescription: eq.shortDescription,
+    detailedDescription: eq.detailedDescription,
+    imageUrl: eq.imageUrl,
+    coveredTypes: [...eq.coveredTypes],
+    commonProblems: [...eq.commonProblems],
+    availableServices: [...eq.availableServices],
+    serviceSlugs: inferDefaultServiceSlugsForEquipment(eq),
+    seoTitle: eq.seoTitle,
+    seoDescription: eq.seoDescription,
+    published: true,
+    isDefaultSource: true,
+  };
+}
+
+function serializeEquipmentPayload(
+  eq: Omit<EquipmentItemRecord, 'id' | 'isDefaultSource' | 'createdAt' | 'updatedAt'>,
+  fallbackSlug: string
+) {
+  const slug = normalizeServiceSlug(eq.slug || eq.name) || fallbackSlug;
+  const catId: EquipmentCategoryId =
+    eq.categoryId === 'comerciais-industriais' || eq.categoryId === 'eletronica-informatica'
+      ? eq.categoryId
+      : 'domesticos';
+  return {
+    slug,
+    name: cleanStr(eq.name, 140),
+    categoryId: catId,
+    categoryLabel: cleanStr(eq.categoryLabel || getCategoryLabelById(catId), 80),
+    shortDescription: cleanStr(eq.shortDescription, 320),
+    detailedDescription: cleanStr(eq.detailedDescription, 3000),
+    imageUrl: cleanStr(
+      eq.imageUrl || '/src/assets/images/cat_home_appliances_1796190587702.jpg',
+      400
+    ),
+    coveredTypes: cleanStringList(eq.coveredTypes, 30, 140),
+    commonProblems: cleanStringList(eq.commonProblems, 30, 200),
+    availableServices: cleanStringList(eq.availableServices, 30, 160),
+    serviceSlugs: cleanStringList(eq.serviceSlugs, 20, 80),
+    seoTitle: cleanStr(eq.seoTitle || `Reparação de ${eq.name} em Luanda | Ama Tec`, 180),
+    seoDescription: cleanStr(eq.seoDescription || eq.shortDescription, 320),
+    published: Boolean(eq.published),
+  };
+}
+
+function sortEquipments(items: EquipmentItemRecord[]): EquipmentItemRecord[] {
+  const catOrder: Record<string, number> = {
+    domesticos: 1,
+    'comerciais-industriais': 2,
+    'eletronica-informatica': 3,
+  };
+  return [...items].sort((a, b) => {
+    const ca = catOrder[a.categoryId] || 9;
+    const cb = catOrder[b.categoryId] || 9;
+    if (ca !== cb) return ca - cb;
+    return a.name.localeCompare(b.name, 'pt');
+  });
+}
+
+export function subscribePublicEquipments(
+  cb: (items: EquipmentItemRecord[]) => void,
+  includeDrafts = false
+): Unsubscribe {
+  const q = includeDrafts
+    ? query(collection(db, 'equipments'), limit(200))
+    : query(collection(db, 'equipments'), where('published', '==', true), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as EquipmentItemRecord),
+      }));
+      cb(sortEquipments(items));
+    },
+    (err) => {
+      if (!includeDrafts) {
+        cb([]);
+        return;
+      }
+      cb([]);
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'equipments');
+      } catch {
+        // Admin UI mostra erro sem bloquear o ecrã
+      }
+    }
+  );
+}
+
+async function markEquipmentsManagedInSettings(): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'site_settings', 'general'), {
+      equipmentsManaged: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Se site_settings/general ainda não existir, ignora silenciosamente
+  }
+}
+
+export async function seedDefaultEquipmentsToFirestoreAdmin(
+  excludeSlug?: string
+): Promise<number> {
+  const targets = EQUIPMENT_CATALOG.filter((e) => e.slug !== excludeSlug);
+  const batch = writeBatch(db);
+  for (const eq of targets) {
+    const payload = serializeEquipmentPayload(defaultEquipmentToRecord(eq), eq.slug);
+    batch.set(doc(db, 'equipments', payload.slug), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  try {
+    await batch.commit();
+    await markEquipmentsManagedInSettings();
+    return targets.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'equipments');
+  }
+}
+
+export async function saveEquipmentItemAdmin(
+  item: Omit<EquipmentItemRecord, 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const slug = normalizeServiceSlug(item.slug || item.name);
+  if (!slug || slug.length < 2) {
+    throw new Error('Defina um identificador (slug) válido com pelo menos 2 caracteres.');
+  }
+  const id = normalizeServiceSlug(item.id || slug) || `eq-${Date.now()}`;
+  const path = `equipments/${id}`;
+  const payload = serializeEquipmentPayload({ ...item, slug }, slug);
+  try {
+    await setDoc(doc(db, 'equipments', id), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await markEquipmentsManagedInSettings();
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function updateEquipmentItemAdmin(
+  equipmentId: string,
+  item: Omit<EquipmentItemRecord, 'id' | 'createdAt' | 'updatedAt'>
+): Promise<void> {
+  const path = `equipments/${equipmentId}`;
+  const payload = serializeEquipmentPayload(item, equipmentId);
+  try {
+    await updateDoc(doc(db, 'equipments', equipmentId), {
+      ...payload,
+      updatedAt: serverTimestamp(),
+    });
+    await markEquipmentsManagedInSettings();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleEquipmentPublishAdmin(
+  equipmentId: string,
+  published: boolean
+): Promise<void> {
+  const path = `equipments/${equipmentId}`;
+  try {
+    await updateDoc(doc(db, 'equipments', equipmentId), {
+      published,
+      updatedAt: serverTimestamp(),
+    });
+    await markEquipmentsManagedInSettings();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteEquipmentItemAdmin(equipmentId: string): Promise<void> {
+  const path = `equipments/${equipmentId}`;
+  try {
+    await deleteDoc(doc(db, 'equipments', equipmentId));
+    await markEquipmentsManagedInSettings();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function recordEquipmentAuditLogAdmin(
+  actorUid: string,
+  actorEmail: string | undefined,
+  entityId: string,
+  action: string,
+  details: string
+): Promise<void> {
+  const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    await setDoc(doc(db, 'audit_logs', id), {
+      entityType: 'equipment',
+      entityId: cleanStr(entityId, 128),
+      action: cleanStr(action, 80),
+      actorUid: cleanStr(actorUid, 128),
+      actorEmail: cleanStr(actorEmail, 200),
+      details: cleanStr(details, 1000),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `audit_logs/${id}`);
+  }
+}
+
+// ============================================================
+// PROVA SOCIAL — Links & Arquivos das Redes (/social_proof/{itemId})
+// ============================================================
+
+const VALID_SOCIAL_PROOF_PLATFORMS: SocialProofPlatform[] = [
+  'Instagram',
+  'Facebook',
+  'TikTok',
+  'YouTube',
+  'LinkedIn',
+  'WhatsApp',
+  'Google',
+];
+
+const VALID_SOCIAL_PROOF_TYPES: SocialProofType[] = [
+  'post',
+  'reel',
+  'review',
+  'before_after',
+];
+
+export function subscribePublicSocialProof(
+  cb: (items: SocialProofItemRecord[]) => void,
+  includeDrafts = false
+): Unsubscribe {
+  const q = includeDrafts
+    ? query(collection(db, 'social_proof'), limit(200))
+    : query(collection(db, 'social_proof'), where('published', '==', true), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as SocialProofItemRecord),
+      }));
+      items.sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
+      cb(items);
+    },
+    (err) => {
+      if (!includeDrafts) {
+        cb([]);
+        return;
+      }
+      cb([]);
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'social_proof');
+      } catch {
+        // Admin UI exibe erro sem bloquear o ecrã
+      }
+    }
+  );
+}
+
+export async function saveSocialProofItemAdmin(
+  item: Omit<SocialProofItemRecord, 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const trimmedUrl = (item.postUrl || '').trim();
+  if (trimmedUrl && !safeExternalHref(trimmedUrl)) {
+    throw new Error('Link da rede social inválido. Utilize um endereço HTTPS válido.');
+  }
+  const id = item.id || `sp_${Date.now()}`;
+  const path = `social_proof/${id}`;
+  const platform: SocialProofPlatform = VALID_SOCIAL_PROOF_PLATFORMS.includes(item.platform)
+    ? item.platform
+    : 'Instagram';
+  const proofType: SocialProofType = VALID_SOCIAL_PROOF_TYPES.includes(item.proofType)
+    ? item.proofType
+    : 'post';
+  try {
+    await setDoc(doc(db, 'social_proof', id), {
+      title: cleanStr(item.title, 160),
+      platform,
+      proofType,
+      postUrl: cleanStr(trimmedUrl, 500),
+      imageUrl: cleanStr(item.imageUrl, 400),
+      excerpt: cleanStr(item.excerpt, 600),
+      authorLabel: cleanStr(item.authorLabel, 80),
+      publishedDate: cleanStr(item.publishedDate, 32) || new Date().toISOString().slice(0, 7),
+      serviceSlug: cleanStr(item.serviceSlug, 80),
+      equipmentSlug: cleanStr(item.equipmentSlug, 80),
+      published: Boolean(item.published),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function updateSocialProofItemAdmin(
+  itemId: string,
+  patch: Partial<Omit<SocialProofItemRecord, 'id' | 'createdAt' | 'updatedAt'>>
+): Promise<void> {
+  const path = `social_proof/${itemId}`;
+  try {
+    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.title !== undefined) payload.title = cleanStr(patch.title, 160);
+    if (patch.platform !== undefined && VALID_SOCIAL_PROOF_PLATFORMS.includes(patch.platform)) {
+      payload.platform = patch.platform;
+    }
+    if (patch.proofType !== undefined && VALID_SOCIAL_PROOF_TYPES.includes(patch.proofType)) {
+      payload.proofType = patch.proofType;
+    }
+    if (patch.postUrl !== undefined) {
+      const trimmedUrl = patch.postUrl.trim();
+      if (trimmedUrl && !safeExternalHref(trimmedUrl)) {
+        throw new Error('Link da rede social inválido. Utilize um endereço HTTPS válido.');
+      }
+      payload.postUrl = cleanStr(trimmedUrl, 500);
+    }
+    if (patch.imageUrl !== undefined) payload.imageUrl = cleanStr(patch.imageUrl, 400);
+    if (patch.excerpt !== undefined) payload.excerpt = cleanStr(patch.excerpt, 600);
+    if (patch.authorLabel !== undefined) payload.authorLabel = cleanStr(patch.authorLabel, 80);
+    if (patch.publishedDate !== undefined) payload.publishedDate = cleanStr(patch.publishedDate, 32);
+    if (patch.serviceSlug !== undefined) payload.serviceSlug = cleanStr(patch.serviceSlug, 80);
+    if (patch.equipmentSlug !== undefined) payload.equipmentSlug = cleanStr(patch.equipmentSlug, 80);
+    if (patch.published !== undefined) payload.published = Boolean(patch.published);
+    await updateDoc(doc(db, 'social_proof', itemId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleSocialProofPublishAdmin(
+  itemId: string,
+  published: boolean
+): Promise<void> {
+  const path = `social_proof/${itemId}`;
+  try {
+    await updateDoc(doc(db, 'social_proof', itemId), {
+      published,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSocialProofItemAdmin(itemId: string): Promise<void> {
+  const path = `social_proof/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'social_proof', itemId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function recordSocialProofAuditLogAdmin(
+  actorUid: string,
+  actorEmail: string | undefined,
+  entityId: string,
+  action: string,
+  details: string
+): Promise<void> {
+  const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    await setDoc(doc(db, 'audit_logs', id), {
+      entityType: 'social_proof',
       entityId: cleanStr(entityId, 128),
       action: cleanStr(action, 80),
       actorUid: cleanStr(actorUid, 128),

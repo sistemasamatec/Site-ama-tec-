@@ -14,7 +14,7 @@ export type ErpStatus =
 
 export interface AuditLogRecord {
   id?: string;
-  entityType: 'portfolio' | 'blog' | 'settings' | 'video' | 'job';
+  entityType: 'portfolio' | 'blog' | 'settings' | 'video' | 'job' | 'service' | 'equipment' | 'social_proof';
   entityId: string;
   action: string;
   actorUid: string;
@@ -28,6 +28,7 @@ export interface PortfolioItemRecord {
   equipmentName: string;
   brand?: string;
   serviceSlug?: string;
+  equipmentSlug?: string;
   problemIdentified: string;
   interventionExecuted: string;
   resultSummary: string;
@@ -92,10 +93,39 @@ export interface VideoGalleryItemRecord {
   youtubeId: string;
   category: string;
   serviceSlug?: string;
+  equipmentSlug?: string;
   socialPlatform: VideoSocialPlatform;
   socialPostUrl?: string;
   description?: string;
   publishedDate: string;
+  published: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type SocialProofPlatform =
+  | 'Instagram'
+  | 'Facebook'
+  | 'TikTok'
+  | 'YouTube'
+  | 'LinkedIn'
+  | 'WhatsApp'
+  | 'Google';
+
+export type SocialProofType = 'post' | 'reel' | 'review' | 'before_after';
+
+export interface SocialProofItemRecord {
+  id?: string;
+  title: string;
+  platform: SocialProofPlatform;
+  proofType: SocialProofType;
+  postUrl?: string;
+  imageUrl?: string;
+  excerpt?: string;
+  authorLabel?: string;
+  publishedDate: string;
+  serviceSlug?: string;
+  equipmentSlug?: string;
   published: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -133,6 +163,64 @@ export interface SiteSettingsRecord {
   googleMapsLabel?: string;
   googleMapsLat?: number;
   googleMapsLng?: number;
+  servicesManaged?: boolean;
+  equipmentsManaged?: boolean;
+  updatedAt?: unknown;
+}
+
+export interface ServiceFaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface ServiceItemRecord {
+  id?: string;
+  slug: string;
+  number: string;
+  title: string;
+  shortTitle: string;
+  intro: string;
+  description: string;
+  defaultBannerImageUrl: string;
+  defaultVideoCategories: string[];
+  matchKeywords: string[];
+  coveredEquipments: string[];
+  relatedEquipmentSlugs: string[];
+  evaluatedProblems: string[];
+  processSteps: string[];
+  benefits: string[];
+  faqs: ServiceFaqItem[];
+  seoTitle: string;
+  seoDescription: string;
+  published: boolean;
+  isDefaultSource?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type EquipmentCategoryIdType =
+  | 'domesticos'
+  | 'comerciais-industriais'
+  | 'eletronica-informatica';
+
+export interface EquipmentItemRecord {
+  id?: string;
+  slug: string;
+  name: string;
+  categoryId: EquipmentCategoryIdType;
+  categoryLabel: string;
+  shortDescription: string;
+  detailedDescription: string;
+  imageUrl: string;
+  coveredTypes: string[];
+  commonProblems: string[];
+  availableServices: string[];
+  serviceSlugs?: string[];
+  seoTitle: string;
+  seoDescription: string;
+  published: boolean;
+  isDefaultSource?: boolean;
+  createdAt?: unknown;
   updatedAt?: unknown;
 }
 

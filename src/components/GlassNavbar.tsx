@@ -43,80 +43,18 @@ interface MegaServiceItem {
   to: string;
 }
 
-const MEGA_SERVICES: MegaServiceItem[] = [
-  {
-    title: 'Reparação de electrodomésticos',
-    subtitle: 'Lavar, secar, cozinhar e TV',
-    icon: Wrench,
-    to: '/servicos/reparacao-electrodomesticos',
-  },
-  {
-    title: 'Manutenção preventiva',
-    subtitle: 'Inspecções periódicas',
-    icon: CalendarCheck,
-    to: '/servicos/manutencao-preventiva',
-  },
-  {
-    title: 'Manutenção correctiva',
-    subtitle: 'Avarias e urgências',
-    icon: Settings,
-    to: '/servicos/manutencao-correctiva',
-  },
-  {
-    title: 'Instalação de equipamentos',
-    subtitle: 'Montagem e testes',
-    icon: PackageCheck,
-    to: '/servicos/instalacao-equipamentos',
-  },
-  {
-    title: 'Assistência electrónica',
-    subtitle: 'Diagnóstico de circuitos',
-    icon: CircuitBoard,
-    to: '/servicos/assistencia-eletronica',
-  },
-  {
-    title: 'Reparação de placas',
-    subtitle: 'Recuperação em laboratório',
-    icon: Cpu,
-    to: '/servicos/reparacao-placas-eletronicas',
-  },
-  {
-    title: 'Sistemas de comando',
-    subtitle: 'Accionamentos e sensores',
-    icon: SlidersHorizontal,
-    to: '/servicos/sistemas-comando',
-  },
-  {
-    title: 'Assistência industrial',
-    subtitle: 'Equipamentos trifásicos',
-    icon: Factory,
-    to: '/servicos/assistencia-industrial',
-  },
-  {
-    title: 'Instalações eléctricas',
-    subtitle: 'Quadros e protecções',
-    icon: Zap,
-    to: '/servicos/instalacoes-eletricas',
-  },
-  {
-    title: 'Informática e comercial',
-    subtitle: 'Computadores, POS, balanças',
-    icon: Monitor,
-    to: '/servicos/informatica-comercial',
-  },
-  {
-    title: 'Equipamentos',
-    subtitle: 'Ver o catálogo completo',
-    icon: LayoutGrid,
-    to: '/equipamentos',
-  },
-  {
-    title: 'Como funciona',
-    subtitle: 'Do pedido à entrega',
-    icon: ListChecks,
-    to: '/como-funciona',
-  },
-];
+const SERVICE_ICON_MAP: Record<string, LucideIcon> = {
+  'reparacao-electrodomesticos': Wrench,
+  'manutencao-preventiva': CalendarCheck,
+  'manutencao-correctiva': Settings,
+  'instalacao-equipamentos': PackageCheck,
+  'assistencia-eletronica': CircuitBoard,
+  'reparacao-placas-eletronicas': Cpu,
+  'sistemas-comando': SlidersHorizontal,
+  'assistencia-industrial': Factory,
+  'instalacoes-eletricas': Zap,
+  'informatica-comercial': Monitor,
+};
 
 // Garante que a expansão inicial da barra só ocorre na primeira visita
 let hasPlayedInitialExpand = false;
@@ -127,7 +65,27 @@ export interface GlassNavbarProps {
 }
 
 export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarProps) {
-  const { settings, isAdmin } = useAppContext();
+  const { settings, services, isAdmin } = useAppContext();
+  const megaServices: MegaServiceItem[] = [
+    ...services.map((svc) => ({
+      title: svc.title,
+      subtitle: svc.coveredEquipments.slice(0, 2).join(', ') || svc.shortTitle,
+      icon: SERVICE_ICON_MAP[svc.slug] || Wrench,
+      to: `/servicos/${svc.slug}`,
+    })),
+    {
+      title: 'Equipamentos',
+      subtitle: 'Ver o catálogo completo',
+      icon: LayoutGrid,
+      to: '/equipamentos',
+    },
+    {
+      title: 'Como funciona',
+      subtitle: 'Do pedido à entrega',
+      icon: ListChecks,
+      to: '/como-funciona',
+    },
+  ];
   const location = useLocation();
   const prefersReducedMotion = useReducedMotion();
 
@@ -655,7 +613,7 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
 
               {/* Grelha 3x4 (2 colunas em ecrãs médios) */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {MEGA_SERVICES.map((item) => {
+                {megaServices.map((item) => {
                   const Icon = item.icon;
                   const isActiveItem = location.pathname === item.to;
                   return (

@@ -8,7 +8,8 @@ export type SocialNetworkKey =
   | 'TikTok'
   | 'LinkedIn'
   | 'WhatsApp'
-  | 'Telegram';
+  | 'Telegram'
+  | 'Google';
 
 interface SocialBrandIconProps {
   platform: SocialNetworkKey;
@@ -117,6 +118,29 @@ export function SocialBrandIcon({
           <path
             d="M17.2 7.4L6.4 11.56C5.66 11.86 5.67 12.27 6.26 12.45L9.03 13.31L15.44 9.27C15.74 9.08 16.02 9.18 15.79 9.39L10.6 14.07L10.41 16.95C10.69 16.95 10.81 16.82 10.97 16.67L12.31 15.37L15.1 17.43C15.61 17.71 15.98 17.57 16.11 16.96L17.93 8.38C18.11 7.64 17.65 7.22 17.2 7.4Z"
             fill="#FFFFFF"
+          />
+        </svg>
+      );
+    }
+
+    case 'Google': {
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none">
+          <path
+            d="M21.8 12.23c0-.68-.06-1.36-.18-2.02H12v3.83h5.5a4.7 4.7 0 0 1-2.04 3.09v2.56h3.3c1.93-1.78 3.04-4.4 3.04-7.46Z"
+            fill={tone === 'current' ? 'currentColor' : '#4285F4'}
+          />
+          <path
+            d="M12 22c2.76 0 5.08-.91 6.77-2.47l-3.3-2.56c-.92.62-2.1.98-3.47.98-2.67 0-4.93-1.8-5.74-4.22H2.85v2.64A10 10 0 0 0 12 22Z"
+            fill={tone === 'current' ? 'currentColor' : '#34A853'}
+          />
+          <path
+            d="M6.26 13.73A6 6 0 0 1 5.95 12c0-.6.11-1.18.31-1.73V7.63H2.85a10 10 0 0 0 0 8.74l3.41-2.64Z"
+            fill={tone === 'current' ? 'currentColor' : '#FBBC05'}
+          />
+          <path
+            d="M12 6.05c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.07 3 14.76 2 12 2a10 10 0 0 0-9.15 5.63l3.41 2.64C7.07 7.85 9.33 6.05 12 6.05Z"
+            fill={tone === 'current' ? 'currentColor' : '#EA4335'}
           />
         </svg>
       );

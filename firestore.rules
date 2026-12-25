@@ -63,7 +63,7 @@ service cloud.firestore {
     function isValidAuditLog(data) {
       return data.keys().hasAll(['entityType', 'entityId', 'action', 'actorUid', 'details', 'createdAt']) &&
         data.keys().hasOnly(['entityType', 'entityId', 'action', 'actorUid', 'actorEmail', 'details', 'createdAt']) &&
-        data.entityType in ['portfolio', 'blog', 'settings', 'video', 'job'] &&
+        data.entityType in ['portfolio', 'blog', 'settings', 'video', 'job', 'service', 'equipment', 'social_proof'] &&
         data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
         data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
         isValidId(data.actorUid) &&
@@ -78,12 +78,13 @@ service cloud.firestore {
           'serviceDate', 'published', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'equipmentName', 'brand', 'serviceSlug', 'problemIdentified', 'interventionExecuted', 'resultSummary',
+          'equipmentName', 'brand', 'serviceSlug', 'equipmentSlug', 'problemIdentified', 'interventionExecuted', 'resultSummary',
           'serviceDate', 'beforeNote', 'afterNote', 'imageUrl', 'published', 'createdAt', 'updatedAt'
         ]) &&
         data.equipmentName is string && data.equipmentName.size() >= 2 && data.equipmentName.size() <= 140 &&
         isValidOptionalString(data, 'brand', 80) &&
         isValidOptionalString(data, 'serviceSlug', 80) &&
+        isValidOptionalString(data, 'equipmentSlug', 80) &&
         data.problemIdentified is string && data.problemIdentified.size() >= 5 && data.problemIdentified.size() <= 1000 &&
         data.interventionExecuted is string && data.interventionExecuted.size() >= 5 && data.interventionExecuted.size() <= 1500 &&
         data.resultSummary is string && data.resultSummary.size() >= 5 && data.resultSummary.size() <= 600 &&
@@ -136,7 +137,7 @@ service cloud.firestore {
           'heroImageUrl', 'aboutImageUrl', 'catDomesticImageUrl', 'catIndustrialImageUrl',
           'catElectronicsImageUrl', 'equipmentImagesJson', 'serviceBannersJson', 'logoUrl', 'logoFooterUrl',
           'youtubeUrl', 'facebookUrl', 'instagramUrl', 'tiktokUrl', 'linkedinUrl',
-          'googleMapsUrl', 'googleMapsLabel', 'googleMapsLat', 'googleMapsLng', 'updatedAt'
+          'googleMapsUrl', 'googleMapsLabel', 'googleMapsLat', 'googleMapsLng', 'servicesManaged', 'equipmentsManaged', 'updatedAt'
         ]) &&
         data.businessHoursWeekdays is string && data.businessHoursWeekdays.size() <= 100 &&
         data.businessHoursSaturday is string && data.businessHoursSaturday.size() <= 100 &&
@@ -169,6 +170,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'googleMapsLabel', 160) &&
         isValidOptionalCoordinate(data, 'googleMapsLat', -90, 90) &&
         isValidOptionalCoordinate(data, 'googleMapsLng', -180, 180) &&
+        (!('servicesManaged' in data) || data.servicesManaged is bool) &&
+        (!('equipmentsManaged' in data) || data.equipmentsManaged is bool) &&
         data.updatedAt is timestamp;
     }
 
@@ -178,7 +181,7 @@ service cloud.firestore {
           'socialPlatform', 'publishedDate', 'published', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'title', 'youtubeUrl', 'youtubeId', 'category', 'serviceSlug',
+          'title', 'youtubeUrl', 'youtubeId', 'category', 'serviceSlug', 'equipmentSlug',
           'socialPlatform', 'socialPostUrl', 'description', 'publishedDate',
           'published', 'createdAt', 'updatedAt'
         ]) &&
@@ -188,6 +191,7 @@ service cloud.firestore {
         data.youtubeId.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
         isValidOptionalString(data, 'serviceSlug', 80) &&
+        isValidOptionalString(data, 'equipmentSlug', 80) &&
         data.socialPlatform in ['YouTube', 'Instagram', 'TikTok', 'Facebook', 'LinkedIn'] &&
         isValidOptionalString(data, 'socialPostUrl', 300) &&
         isValidOptionalString(data, 'description', 600) &&
@@ -234,6 +238,109 @@ service cloud.firestore {
         isValidOptionalString(data, 'shareHashtags', 300) &&
         isValidOptionalString(data, 'ogImageUrl', 400) &&
         data.status in ['rascunho', 'aberta', 'pausada', 'encerrada'] &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOptionalStringArrayChecked(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    function isValidOptionalFaqList(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || data[key][0] is map)
+      );
+    }
+
+    function isValidServiceItem(data) {
+      return data.keys().hasAll([
+          'slug', 'number', 'title', 'shortTitle', 'intro', 'description',
+          'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'slug', 'number', 'title', 'shortTitle', 'intro', 'description',
+          'defaultBannerImageUrl', 'defaultVideoCategories', 'matchKeywords',
+          'coveredEquipments', 'relatedEquipmentSlugs', 'evaluatedProblems',
+          'processSteps', 'benefits', 'faqs', 'seoTitle', 'seoDescription',
+          'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 128 && data.slug.matches('^[a-z0-9_\\-]+$') &&
+        data.number is string && data.number.size() >= 1 && data.number.size() <= 8 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.shortTitle is string && data.shortTitle.size() >= 2 && data.shortTitle.size() <= 80 &&
+        data.intro is string && data.intro.size() >= 5 && data.intro.size() <= 400 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 4000 &&
+        isValidOptionalString(data, 'defaultBannerImageUrl', 400) &&
+        isValidOptionalStringArrayChecked(data, 'defaultVideoCategories', 15) &&
+        isValidOptionalStringArrayChecked(data, 'matchKeywords', 30) &&
+        isValidOptionalStringArrayChecked(data, 'coveredEquipments', 30) &&
+        isValidOptionalStringArrayChecked(data, 'relatedEquipmentSlugs', 30) &&
+        isValidOptionalStringArrayChecked(data, 'evaluatedProblems', 30) &&
+        isValidOptionalStringArrayChecked(data, 'processSteps', 20) &&
+        isValidOptionalStringArrayChecked(data, 'benefits', 20) &&
+        isValidOptionalFaqList(data, 'faqs', 20) &&
+        isValidOptionalString(data, 'seoTitle', 180) &&
+        isValidOptionalString(data, 'seoDescription', 320) &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEquipmentItem(data) {
+      return data.keys().hasAll([
+          'slug', 'name', 'categoryId', 'categoryLabel', 'shortDescription', 'detailedDescription',
+          'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'slug', 'name', 'categoryId', 'categoryLabel', 'shortDescription', 'detailedDescription',
+          'imageUrl', 'coveredTypes', 'commonProblems', 'availableServices', 'serviceSlugs',
+          'seoTitle', 'seoDescription', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 128 && data.slug.matches('^[a-z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        data.categoryId in ['domesticos', 'comerciais-industriais', 'eletronica-informatica'] &&
+        data.categoryLabel is string && data.categoryLabel.size() >= 2 && data.categoryLabel.size() <= 80 &&
+        data.shortDescription is string && data.shortDescription.size() >= 5 && data.shortDescription.size() <= 320 &&
+        data.detailedDescription is string && data.detailedDescription.size() >= 10 && data.detailedDescription.size() <= 3000 &&
+        isValidOptionalString(data, 'imageUrl', 400) &&
+        isValidOptionalStringArrayChecked(data, 'coveredTypes', 30) &&
+        isValidOptionalStringArrayChecked(data, 'commonProblems', 30) &&
+        isValidOptionalStringArrayChecked(data, 'availableServices', 30) &&
+        isValidOptionalStringArrayChecked(data, 'serviceSlugs', 20) &&
+        isValidOptionalString(data, 'seoTitle', 180) &&
+        isValidOptionalString(data, 'seoDescription', 320) &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSocialProofItem(data) {
+      return data.keys().hasAll([
+          'title', 'platform', 'proofType', 'publishedDate',
+          'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'platform', 'proofType', 'postUrl', 'imageUrl',
+          'excerpt', 'authorLabel', 'publishedDate', 'serviceSlug',
+          'equipmentSlug', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.platform in ['Instagram', 'Facebook', 'TikTok', 'YouTube', 'LinkedIn', 'WhatsApp', 'Google'] &&
+        data.proofType in ['post', 'reel', 'review', 'before_after'] &&
+        isValidOptionalString(data, 'postUrl', 500) &&
+        isValidOptionalString(data, 'imageUrl', 400) &&
+        isValidOptionalString(data, 'excerpt', 600) &&
+        isValidOptionalString(data, 'authorLabel', 80) &&
+        data.publishedDate is string && data.publishedDate.size() >= 4 && data.publishedDate.size() <= 32 &&
+        isValidOptionalString(data, 'serviceSlug', 80) &&
+        isValidOptionalString(data, 'equipmentSlug', 80) &&
         data.published is bool &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -314,6 +421,39 @@ service cloud.firestore {
       allow update: if isValidId(jobId) && isAdmin() && isValidJobPosting(incoming()) &&
         incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(jobId) && isAdmin();
+    }
+
+    // 8. Services Catalog (public only when published; full CRUD by Admin)
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isValidId(serviceId) && isAdmin() && isValidServiceItem(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(serviceId) && isAdmin() && isValidServiceItem(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    // 9. Equipments Catalog (33+ individual equipment pages; public only when published; full CRUD by Admin)
+    match /equipments/{equipmentId} {
+      allow get: if isValidId(equipmentId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isValidId(equipmentId) && isAdmin() && isValidEquipmentItem(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(equipmentId) && isAdmin() && isValidEquipmentItem(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(equipmentId) && isAdmin();
+    }
+
+    // 10. Social Proof (links & archived social media posts/reviews; public only when published, no PII)
+    match /social_proof/{itemId} {
+      allow get: if isValidId(itemId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isValidId(itemId) && isAdmin() && isValidSocialProofItem(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) && isAdmin() && isValidSocialProofItem(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(itemId) && isAdmin();
     }
   }
 }

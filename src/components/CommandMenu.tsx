@@ -14,8 +14,6 @@ import {
   MessageCircle,
   ShieldCheck,
 } from 'lucide-react';
-import { EQUIPMENT_CATALOG } from '../data/catalog';
-import { SERVICES_CATALOG } from '../data/services';
 import { useAppContext } from '../context/AppContext';
 import { navigateWithTransition, prefetchRoute } from '../lib/routePrefetch';
 
@@ -46,7 +44,7 @@ export function openCommandMenu(showShortcuts = false): void {
 
 export function CommandMenu() {
   const navigate = useNavigate();
-  const { settings, isAdmin } = useAppContext();
+  const { settings, services: liveServices, equipments: liveEquipments, isAdmin } = useAppContext();
   const [open, setOpen] = useState(false);
   const [queryText, setQueryText] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -136,7 +134,7 @@ export function CommandMenu() {
       { id: 'pg-cookies', group: 'Páginas', label: 'Política de Cookies', subtitle: 'Armazenamento local técnico e privacidade', keywords: 'cookies armazenamento local turnstile', to: '/cookies', icon: 'page' },
     ];
 
-    const services: CommandItem[] = SERVICES_CATALOG.map((svc) => ({
+    const services: CommandItem[] = liveServices.map((svc) => ({
       id: `svc-${svc.slug}`,
       group: 'Serviços',
       label: `${svc.number}. ${svc.title}`,
@@ -146,7 +144,7 @@ export function CommandMenu() {
       icon: 'service',
     }));
 
-    const equipment: CommandItem[] = EQUIPMENT_CATALOG.map((eq) => ({
+    const equipment: CommandItem[] = liveEquipments.map((eq) => ({
       id: `eq-${eq.slug}`,
       group: 'Equipamentos',
       label: eq.name,
@@ -157,7 +155,7 @@ export function CommandMenu() {
     }));
 
     return [...actions, ...pages, ...services, ...equipment];
-  }, [settings.whatsappNumber, isAdmin]);
+  }, [settings.whatsappNumber, liveServices, liveEquipments, isAdmin]);
 
   const filtered = useMemo(() => {
     const q = normalizeSearch(queryText);

@@ -10,7 +10,6 @@ import {
   Search,
 } from 'lucide-react';
 import { AMA_TEC_INFO } from '../data/defaultContent';
-import { SERVICES_CATALOG } from '../data/services';
 import { useAppContext } from '../context/AppContext';
 import { isSafeImageUrl } from '../lib/mediaHelpers';
 import { SmartLink } from './SmartLink';
@@ -21,7 +20,7 @@ import { getConnectedSocialChannels } from './VideoCardPlayer';
 import { SocialBrandIcon, SocialChannelLinks } from './SocialBrandIcons';
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const { settings, mapsQuotaExceeded, isAdmin, trackEvent } = useAppContext();
+  const { settings, services, mapsQuotaExceeded, isAdmin, trackEvent } = useAppContext();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
 
@@ -189,10 +188,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
               <div className="space-y-1 border-t border-slate-100 pt-3">
                 <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Serviços Especializados (10)
+                  Serviços Especializados ({services.length})
                 </p>
                 <div className="grid grid-cols-1 gap-0.5">
-                  {SERVICES_CATALOG.map((svc) => (
+                  {services.map((svc) => (
                     <SmartLink
                       key={svc.slug}
                       to={`/servicos/${svc.slug}`}
@@ -283,7 +282,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div>
             <h3 className="text-sm font-semibold text-white mb-4">Todos os Serviços</h3>
             <ul className="space-y-2 text-xs text-slate-300">
-              {SERVICES_CATALOG.map((svc) => (
+              {services.map((svc) => (
                 <li key={svc.slug}>
                   <SmartLink
                     to={`/servicos/${svc.slug}`}
