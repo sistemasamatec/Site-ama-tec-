@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Camera,
   ExternalLink,
   Eye,
   EyeOff,
@@ -20,6 +19,7 @@ import {
   useActionFeedbackRegistry,
 } from './ActionFeedback';
 import { SERVICES_CATALOG } from '../data/services';
+import { resolveLegacyServiceRedirectUrl } from '../data/serviceCategories';
 import { VIDEO_CATEGORIES } from '../data/defaultContent';
 import {
   defaultServiceToRecord,
@@ -533,7 +533,7 @@ export function AdminServicesCrudTab({
                 {form.id ? `Editar serviço: ${form.title || form.slug}` : 'Novo serviço'}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Endereço público: <span className="font-mono text-[#123E68]">/servicos/{normalizeServiceSlug(form.slug || form.title) || 'novo-servico'}</span>
+                Âncora pública: <span className="font-mono text-[#123E68]">{resolveLegacyServiceRedirectUrl(normalizeServiceSlug(form.slug || form.title))}</span>
               </p>
             </div>
             <button
@@ -1013,7 +1013,7 @@ export function AdminServicesCrudTab({
                       </div>
                       <p className="text-xs text-slate-600 line-clamp-1">{svc.intro}</p>
                       <p className="text-[11px] text-slate-500 font-mono">
-                        /servicos/{svc.slug} · {(svc.coveredEquipments || []).length} equipamentos · {(svc.faqs || []).length} FAQ
+                        {resolveLegacyServiceRedirectUrl(svc.slug)} · {(svc.coveredEquipments || []).length} equipamentos · {(svc.faqs || []).length} FAQ
                       </p>
                     </div>
                   </div>
@@ -1044,17 +1044,9 @@ export function AdminServicesCrudTab({
                     ) : (
                       <>
                         <Link
-                          to={`/servicos/${svc.slug}?aba=imagens`}
+                          to={resolveLegacyServiceRedirectUrl(svc.slug)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#123E68] hover:bg-slate-50"
-                          title="Abrir aba de fotos realizadas deste serviço"
-                        >
-                          <Camera className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">Fotos</span>
-                        </Link>
-                        <Link
-                          to={`/servicos/${svc.slug}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#123E68] hover:bg-slate-50"
-                          title="Abrir página pública do serviço"
+                          title="Abrir categoria na página unificada de serviços"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span className="hidden sm:inline">Ver</span>

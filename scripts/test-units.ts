@@ -19,6 +19,8 @@ import {
 import { injectPageMeta, resolvePageMeta } from '../server/seoMeta.ts';
 import { SERVICES_CATALOG } from '../src/data/services.ts';
 import { EQUIPMENT_CATALOG } from '../src/data/catalog.ts';
+import { resolveLegacyServiceRedirectUrl } from '../src/data/serviceCategories.ts';
+import { PROMOTION_FORMATS, buildSocialCaption } from '../src/data/promotions.ts';
 import { buildJobPostingJsonLd, isJobPubliclyActive } from '../src/data/careers.ts';
 import type { CareerApplicationRecord, JobPostingRecord, PendingServerIntake } from '../src/types/erp.ts';
 
@@ -119,14 +121,21 @@ const erpIntern = mapApplicationToInternshipRecord(appSample, []);
 assert.equal(erpIntern.internshipType, 'curricular');
 
 // --- Meta por rota & Carreiras SEO / Vaga encerrada 410 ---
+const servicesMeta = resolvePageMeta('/servicos');
+assert.equal(servicesMeta.status, 200);
+assert.equal(servicesMeta.path, '/servicos');
+assert.equal(servicesMeta.jsonLd?.['@type'], 'CollectionPage');
+
 for (const s of SERVICES_CATALOG) {
   const m = resolvePageMeta(`/servicos/${s.slug}`);
   assert.equal(m.status, 200);
-  assert.equal(m.title, s.seoTitle);
+  assert.equal(m.path, '/servicos', 'Slug legado deve consolidar para canonical /servicos');
+  assert.ok(resolveLegacyServiceRedirectUrl(s.slug).startsWith('/servicos#'));
 }
 for (const e of EQUIPMENT_CATALOG) {
-  assert.equal(resolvePageMeta(`/servicos/${e.slug}`).status, 200);
-  assert.equal(resolvePageMeta(`/equipamentos/${e.slug}`).path, `/servicos/${e.slug}`);
+  assert.equal(resolvePageMeta(`/servicos/${e.slug}`).path, '/servicos');
+  assert.equal(resolvePageMeta(`/equipamentos/${e.slug}`).path, '/servicos');
+  assert.ok(resolveLegacyServiceRedirectUrl(e.slug).startsWith('/servicos#'));
 }
 assert.equal(resolvePageMeta('/carreiras').status, 200);
 assert.equal(resolvePageMeta('/carreiras/acompanhar').noindex, true);
@@ -163,9 +172,22 @@ assert.equal(resolvePageMeta('/carreiras/vaga/vaga-antiga', [closedJob]).status,
 assert.equal(resolvePageMeta('/carreiras/vaga/vaga-antiga', [closedJob]).noindex, true);
 
 const html = '<html><head><title>x</title><meta name="description" content="a" /><meta property="og:title" content="a" /><meta property="og:description" content="a" /><meta property="og:url" content="a" /></head><body></body></html>';
-const out = injectPageMeta(html, resolvePageMeta(`/servicos/${SERVICES_CATALOG[0].slug}`), 'https://amatec.ao');
-assert.ok(out.includes(`<title>${SERVICES_CATALOG[0].seoTitle.replace(/&/g, '&amp;')}</title>`));
-assert.ok(out.includes('rel="canonical"') && out.includes('og:image') && out.includes('"@type":"Service"'));
+const out = injectPageMeta(html, resolvePageMeta('/servicos'), 'https://amatec.ao');
+assert.ok(out.includes(`<title>${servicesMeta.title.replace(/&/g, '&amp;')}</title>`));
+assert.ok(out.includes('rel="canonical"') && out.includes('og:image') && out.includes('"@type":"CollectionPage"'));
 assert.ok(injectPageMeta(html, resolvePageMeta('/admin'), 'https://amatec.ao').includes('noindex'));
 
-console.log('✓ Ponte ERP, Ama Tec Carreiras e meta por rota: testes unitários OK');
+// --- Promoções & Criador de Anúncios ---
+assert.equal(PROMOTION_FORMATS.length, 4, 'Devem existir 4 formatos de anúncio (4:5, 1:1, 9:16, 16:9)');
+const sampleCaption = buildSocialCaption({
+  title: 'Reparação de Televisores',
+  subtitle: 'Diagnóstico rigoroso em Luanda.',
+  highlights: ['Smart TV LED', 'Placas fonte'],
+  serviceCategoryId: 'televisores-imagem',
+  whatsappNumber: '+244 930 372 597',
+  address: 'Golf 2, Rua dos Príncipes, Luanda',
+});
+assert.ok(sampleCaption.includes('Não cobramos deslocação em Luanda'));
+assert.ok(sampleCaption.includes('https://amatec.ao/servicos#televisores-imagem'));
+
+console.log('✓ Ponte ERP, Ama Tec Carreiras, Promoções e meta por rota: testes unitários OK');

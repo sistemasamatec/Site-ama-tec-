@@ -20,7 +20,11 @@ export function isSafeImageUrl(url?: string): boolean {
   if (!url) return false;
   const trimmed = url.replace(/[\u0000-\u001F\u007F]/g, '').trim();
   if (!trimmed || trimmed.startsWith('//')) return false;
-  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/src/assets/')) {
+  if (
+    trimmed.startsWith('/uploads/') ||
+    trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/assets/aistudio/')
+  ) {
     return !trimmed.includes('..');
   }
   return safeExternalHref(trimmed) !== null;

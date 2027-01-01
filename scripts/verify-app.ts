@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EQUIPMENT_CATALOG, type EquipmentCategoryId } from '../src/data/catalog.ts';
 import { SERVICES_CATALOG } from '../src/data/services.ts';
+import { UNIFIED_SERVICE_CATEGORIES, resolveLegacyServiceRedirectUrl } from '../src/data/serviceCategories.ts';
 import { CAREER_AREAS } from '../src/data/careers.ts';
 
 async function runVerification() {
@@ -52,7 +53,36 @@ async function runVerification() {
       `Serviço incompleto: ${svc.slug}`
     );
   }
-  console.log('✓ Serviços verificados: 10 páginas de serviço completas');
+  console.log('✓ Serviços verificados: 10 registos base ERP completos');
+
+  // 2b. Unified /servicos architecture (11 categories, unique photos, full legacy mapping)
+  assert.equal(UNIFIED_SERVICE_CATEGORIES.length, 11, `Esperadas 11 categorias unificadas, encontradas ${UNIFIED_SERVICE_CATEGORIES.length}`);
+  const seenCatIds = new Set<string>();
+  const seenCatImages = new Set<string>();
+  for (const cat of UNIFIED_SERVICE_CATEGORIES) {
+    assert.ok(cat.id && !seenCatIds.has(cat.id), `ID de categoria duplicado ou vazio: ${cat.id}`);
+    seenCatIds.add(cat.id);
+    assert.ok(
+      cat.imageUrl.startsWith('/src/assets/images/') || cat.imageUrl.startsWith('/assets/aistudio/'),
+      `Imagem inválida em ${cat.id}`
+    );
+    assert.ok(!seenCatImages.has(cat.imageUrl), `Imagem duplicada em ${cat.id}: ${cat.imageUrl}`);
+    seenCatImages.add(cat.imageUrl);
+    const relPath = cat.imageUrl.replace(/^\/+/, '');
+    const imgPath = cat.imageUrl.startsWith('/assets/')
+      ? path.resolve(process.cwd(), 'public', relPath)
+      : path.resolve(process.cwd(), relPath);
+    assert.ok(fs.existsSync(imgPath), `Ficheiro de imagem ausente em disco: ${cat.imageUrl}`);
+    assert.ok(cat.coveredEquipments.length >= 3, `Equipamentos insuficientes em ${cat.id}`);
+    assert.ok(cat.seoTitle.length > 10 && cat.seoDescription.length > 20, `SEO em falta em ${cat.id}`);
+  }
+  for (const s of SERVICES_CATALOG) {
+    assert.ok(resolveLegacyServiceRedirectUrl(s.slug).startsWith('/servicos#'), `Serviço legado sem mapeamento: ${s.slug}`);
+  }
+  for (const e of EQUIPMENT_CATALOG) {
+    assert.ok(resolveLegacyServiceRedirectUrl(e.slug).startsWith('/servicos#'), `Equipamento legado sem mapeamento: ${e.slug}`);
+  }
+  console.log('✓ Área unificada /servicos verificada: 11 categorias, 11 fotos únicas e 100% dos slugs legados mapeados');
 
   // 3. Route coverage in src/App.tsx
   const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
@@ -127,11 +157,14 @@ async function runVerification() {
       checkedStaticLinks += 1;
 
       if (pathname.startsWith('/servicos/')) {
-        const svcSlug = pathname.slice('/servicos/'.length);
-        assert.ok(svcSlugs.has(svcSlug), `Ligação de serviço inválida (${rawTarget}) em ${file}`);
+        assert.ok(
+          file.endsWith('navServices.ts') ||
+            file.endsWith('EquipmentDetailPage.tsx') ||
+            file.endsWith('ServiceDetailPage.tsx'),
+          `Ligação interna profunda /servicos/:slug não permitida (${rawTarget}) em ${file}`
+        );
       } else if (pathname.startsWith('/equipamentos/')) {
-        const eqSlug = pathname.slice('/equipamentos/'.length);
-        assert.ok(eqSlugs.has(eqSlug), `Ligação de equipamento inválida (${rawTarget}) em ${file}`);
+        assert.ok(false, `Ligação interna legada /equipamentos/:slug não permitida (${rawTarget}) em ${file}`);
       } else if (pathname.startsWith('/blog/')) {
         assert.ok(pathname.length > '/blog/'.length, `Ligação de artigo inválida (${rawTarget}) em ${file}`);
       } else if (pathname.startsWith('/carreiras/vaga/')) {
@@ -198,12 +231,26 @@ async function runVerification() {
     for (const route of ['/portfolio', '/cookies', '/contactos', '/faq', '/blog', '/agendamento', '/carreiras', '/carreiras/vagas', '/carreiras/estagios']) {
       assert.ok(sitemapXml.includes(route), `Rota ausente no sitemap: ${route}`);
     }
+    assert.ok(sitemapXml.includes('/servicos</loc>'), 'Rota canónica /servicos ausente no sitemap');
+    assert.ok(!sitemapXml.includes('/servicos/'), 'sitemap.xml não deve conter subpáginas antigas /servicos/:slug');
+    assert.ok(!sitemapXml.includes('/equipamentos'), 'sitemap.xml não deve conter rotas antigas /equipamentos');
     assert.ok(robotsTxt.includes('Disallow: /carreiras/acompanhar'), 'robots.txt deve proteger /carreiras/acompanhar');
-    for (const eq of EQUIPMENT_CATALOG) {
-      assert.ok(sitemapXml.includes(`/servicos/${eq.slug}`), `Especialidade ausente no sitemap: ${eq.slug}`);
-    }
-    for (const svc of SERVICES_CATALOG) {
-      assert.ok(sitemapXml.includes(`/servicos/${svc.slug}`), `Serviço ausente no sitemap: ${svc.slug}`);
+
+    // Verify real HTTP 301 redirects for legacy URLs
+    const redirectChecks: Array<[string, string]> = [
+      ['/servicos/televisores', '/servicos#televisores-imagem'],
+      ['/servicos/reparacao-electrodomesticos', '/servicos#manutencao-geral'],
+      ['/equipamentos', '/servicos'],
+      ['/equipamentos/balancas', '/servicos#computadores-impressoras-ups'],
+    ];
+    for (const [fromPath, expectedLocation] of redirectChecks) {
+      const r = await fetch(`${baseUrl}${fromPath}`, { redirect: 'manual' });
+      assert.equal(r.status, 301, `${fromPath} deve devolver HTTP 301 (recebeu ${r.status})`);
+      assert.equal(
+        r.headers.get('location'),
+        expectedLocation,
+        `${fromPath} deve redireccionar para ${expectedLocation} (recebeu ${r.headers.get('location')})`
+      );
     }
 
     // Validation check: missing consent -> 400

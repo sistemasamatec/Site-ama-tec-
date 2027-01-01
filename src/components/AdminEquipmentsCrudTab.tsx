@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Camera,
   ExternalLink,
   Eye,
   EyeOff,
@@ -20,6 +19,7 @@ import {
   useActionFeedbackRegistry,
 } from './ActionFeedback';
 import { EQUIPMENT_CATALOG, EQUIPMENT_CATEGORIES, type EquipmentCategoryId } from '../data/catalog';
+import { resolveLegacyServiceRedirectUrl } from '../data/serviceCategories';
 import {
   defaultEquipmentToRecord,
   deleteEquipmentItemAdmin,
@@ -361,10 +361,10 @@ export function AdminEquipmentsCrudTab({
       <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-xl font-bold text-[#0B1F3A]">
-            Equipamentos · Páginas Individuais ({counts.total})
+            Equipamentos · Catálogo ERP ({counts.total})
           </h2>
           <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
-            Cada especialidade é apresentada em <span className="font-mono">/servicos/slug</span>, com a mesma estrutura unificada dos Serviços: <strong>Banner principal</strong>, <strong>Visão Geral</strong>, <strong>Imagens de Serviços Feitos</strong>, <strong>Vídeos</strong> e <strong>Prova Social</strong>.
+            Os equipamentos permanecem ligados ao agendamento e ao ERP Ama Tec 365. No site público são apresentados na página unificada <span className="font-mono">/servicos</span> dentro das respectivas categorias.
           </p>
         </div>
 
@@ -767,7 +767,7 @@ export function AdminEquipmentsCrudTab({
                       </div>
                       <p className="text-xs text-slate-600 line-clamp-1">{eq.shortDescription}</p>
                       <p className="text-[11px] text-slate-500 font-mono">
-                        /servicos/{eq.slug} · {(eq.serviceSlugs || []).length} serviços ligados
+                        {resolveLegacyServiceRedirectUrl(eq.slug)} · {(eq.serviceSlugs || []).length} serviços ligados
                       </p>
                     </div>
                   </div>
@@ -796,17 +796,9 @@ export function AdminEquipmentsCrudTab({
                     ) : (
                       <>
                         <Link
-                          to={`/servicos/${eq.slug}?aba=imagens`}
+                          to={resolveLegacyServiceRedirectUrl(eq.slug)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#123E68] hover:bg-slate-50"
-                          title="Abrir aba de fotos realizadas deste serviço"
-                        >
-                          <Camera className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">Fotos</span>
-                        </Link>
-                        <Link
-                          to={`/servicos/${eq.slug}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#123E68] hover:bg-slate-50"
-                          title="Abrir página pública do serviço"
+                          title="Abrir categoria na página unificada de serviços"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </Link>

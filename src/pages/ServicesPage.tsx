@@ -1,104 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Search } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { SkeletonImage } from '../components/Skeleton';
-import { useAppContext } from '../context/AppContext';
+import { SocialBrandIcon } from '../components/SocialBrandIcons';
 import {
-  getCategoryFallbackImage,
-  getServiceFallbackImage,
-  resolveEquipmentImage,
-  resolveServiceBannerImage,
-} from '../lib/mediaHelpers';
-import type { ServicePageData } from '../data/services';
-import type { EquipmentItemRecord } from '../types/erp';
+  buildServicesJsonLd,
+  SERVICE_GROUPS,
+  UNIFIED_SERVICE_CATEGORIES,
+  type ServiceGroupId,
+  type UnifiedServiceCategory,
+} from '../data/serviceCategories';
+import { useAppContext } from '../context/AppContext';
 
-type PillarId = 'domestica' | 'comercial' | 'industrial' | 'instalacoes';
-type AreaFilter = 'todos' | PillarId;
-
-interface PillarDef {
-  id: PillarId;
-  code: string;
-  label: string;
-  shortLabel: string;
-  summary: string;
-}
-
-const SERVICE_PILLARS: PillarDef[] = [
-  {
-    id: 'domestica',
-    code: 'A',
-    label: 'Assistência doméstica',
-    shortLabel: 'Doméstica',
-    summary:
-      'Reparação e diagnóstico de televisores, máquinas de lavar e secar, fornos, fogões, placas de indução, micro-ondas, máquinas de café, aspiradores e outros aparelhos residenciais.',
-  },
-  {
-    id: 'comercial',
-    code: 'B',
-    label: 'Assistência comercial',
-    shortLabel: 'Comercial',
-    summary:
-      'Apoio técnico para restaurantes, hotéis, lojas e escritórios: restauração, computadores, impressoras térmicas, balanças electrónicas, terminais POS, leitores e placas electrónicas.',
-  },
-  {
-    id: 'industrial',
-    code: 'C',
-    label: 'Assistência industrial',
-    shortLabel: 'Industrial',
-    summary:
-      'Equipamentos industriais, lavandaria industrial, sistemas de comando e controlo, manutenção preventiva, manutenção correctiva e diagnóstico técnico especializado.',
-  },
-  {
-    id: 'instalacoes',
-    code: 'D',
-    label: 'Instalações',
-    shortLabel: 'Instalações',
-    summary:
-      'Instalações eléctricas, montagem e configuração de equipamentos, substituição segura de componentes e testes completos de funcionamento.',
-  },
-];
-
-const SERVICE_PILLAR_MAP: Record<string, PillarId> = {
-  'reparacao-electrodomesticos': 'domestica',
-  'informatica-comercial': 'comercial',
-  'assistencia-eletronica': 'comercial',
-  'reparacao-placas-eletronicas': 'comercial',
-  'assistencia-industrial': 'industrial',
-  'sistemas-comando': 'industrial',
-  'manutencao-preventiva': 'industrial',
-  'manutencao-correctiva': 'industrial',
-  'instalacao-equipamentos': 'instalacoes',
-  'instalacoes-eletricas': 'instalacoes',
-};
-
-const INDUSTRIAL_EQUIPMENT_SLUGS = new Set([
-  'lavandaria-industrial',
-  'maquinas-lavar-industrial',
-  'secadoras-industriais',
-  'eletronica-industrial',
-  'sistemas-comando',
-]);
-
-function mapServiceToPillar(slug: string): PillarId {
-  return SERVICE_PILLAR_MAP[slug] || 'comercial';
-}
-
-function mapEquipmentToPillar(eq: EquipmentItemRecord): PillarId {
-  if (eq.categoryId === 'domesticos') return 'domestica';
-  if (INDUSTRIAL_EQUIPMENT_SLUGS.has(eq.slug)) return 'industrial';
-  return 'comercial';
-}
-
-function normalizeAreaParam(raw: string | null): AreaFilter {
-  if (!raw) return 'todos';
-  const v = raw.trim().toLowerCase();
-  if (v === 'domestica' || v === 'domesticos') return 'domestica';
-  if (v === 'comercial' || v === 'eletronica-informatica' || v === 'comerciais') return 'comercial';
-  if (v === 'industrial' || v === 'comerciais-industriais' || v === 'manutencao') return 'industrial';
-  if (v === 'instalacoes' || v === 'instalacao') return 'instalacoes';
-  return 'todos';
-}
+type GroupFilter = 'todos' | ServiceGroupId;
 
 function normalizeText(value: string): string {
   return value
@@ -108,159 +23,60 @@ function normalizeText(value: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
-function ServiceAreaCard({
-  service,
-  linkedCount,
-  settings,
-}: {
-  service: ServicePageData;
-  linkedCount: number;
-  settings: ReturnType<typeof useAppContext>['settings'];
-}) {
-  return (
-    <article className="group bg-white border border-slate-200 rounded-2xl overflow-hidden hover:border-[#123E68] transition-colors flex flex-col justify-between">
-      <div>
-        <Link
-          to={`/servicos/${service.slug}`}
-          className="block aspect-[16/9] bg-[#0B1F3A] overflow-hidden border-b border-slate-100"
-        >
-          <SkeletonImage
-            wrapperClassName="w-full h-full"
-            src={resolveServiceBannerImage(service, settings)}
-            fallbackSrc={getServiceFallbackImage(service.slug)}
-            fallbackTitle={service.title}
-            smartFit
-            alt={service.title}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
-          />
-        </Link>
-
-        <div className="p-6 space-y-3">
-          <p className="text-xs font-medium text-slate-500 tabular-nums">
-            <span className="font-mono font-semibold text-[#123E68]">
-              {service.number}.
-            </span>{' '}
-            Serviço Técnico
-            {linkedCount > 0 ? ` · ${linkedCount} especialidades` : ''}
-          </p>
-
-          <Link to={`/servicos/${service.slug}`} className="block">
-            <h3 className="text-xl font-bold text-[#0B1F3A] group-hover:text-[#123E68] transition-colors">
-              {service.title}
-            </h3>
-          </Link>
-
-          <p className="text-sm text-slate-600 leading-relaxed line-clamp-2">
-            {service.intro}
-          </p>
-
-          {service.coveredEquipments.length > 0 && (
-            <p className="text-xs text-slate-500 line-clamp-1 pt-1">
-              Abrange: {service.coveredEquipments.slice(0, 3).join(' · ')}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="px-6 pb-6 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-        <Link
-          to={`/servicos/${service.slug}`}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#123E68] hover:text-[#0B1F3A] whitespace-nowrap"
-        >
-          <span>Ver serviço</span>
-          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-        </Link>
-
-        <Link
-          to={`/agendamento?servico=${encodeURIComponent(service.slug)}`}
-          className="px-4 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#123E68] whitespace-nowrap"
-        >
-          Solicitar assistência
-        </Link>
-      </div>
-    </article>
-  );
+function normalizeGroupParam(raw: string | null): GroupFilter {
+  if (!raw) return 'todos';
+  const v = normalizeText(raw);
+  if (v === 'domestica' || v === 'domesticos') return 'domestica';
+  if (v === 'comercial' || v === 'comerciais' || v === 'eletronica-informatica') return 'comercial';
+  if (v === 'industrial' || v === 'comerciais-industriais' || v === 'manutencao') return 'industrial';
+  if (v === 'instalacoes' || v === 'instalacao') return 'instalacoes';
+  return 'todos';
 }
 
-function EquipmentServiceCard({
-  item,
-  settings,
-}: {
-  item: EquipmentItemRecord;
-  settings: ReturnType<typeof useAppContext>['settings'];
-}) {
-  return (
-    <article className="group bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col justify-between hover:border-[#123E68] transition-colors">
-      <div>
-        <Link
-          to={`/servicos/${item.slug}`}
-          className="block aspect-[4/3] bg-[#0B1F3A] overflow-hidden border-b border-slate-100"
-        >
-          <SkeletonImage
-            wrapperClassName="w-full h-full"
-            src={resolveEquipmentImage(item, settings)}
-            fallbackSrc={getCategoryFallbackImage(item.categoryId)}
-            fallbackTitle={item.name}
-            smartFit
-            alt={item.name}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
-          />
-        </Link>
-
-        <div className="p-5 space-y-2">
-          <p className="text-xs text-slate-500">{item.categoryLabel}</p>
-          <Link to={`/servicos/${item.slug}`} className="block">
-            <h3 className="text-base font-bold text-[#0B1F3A] leading-snug group-hover:text-[#123E68] transition-colors line-clamp-2">
-              {item.name}
-            </h3>
-          </Link>
-          <p className="text-sm text-slate-600 leading-relaxed line-clamp-2">
-            {item.shortDescription}
-          </p>
-        </div>
-      </div>
-
-      <div className="px-5 pb-5 pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
-        <Link
-          to={`/servicos/${item.slug}`}
-          className="text-xs font-semibold text-[#123E68] hover:text-[#0B1F3A] inline-flex items-center gap-1 whitespace-nowrap"
-        >
-          <span>Ver detalhes</span>
-          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-        </Link>
-        <Link
-          to={`/agendamento?equipamento=${encodeURIComponent(item.slug)}`}
-          className="px-3.5 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#123E68] whitespace-nowrap"
-        >
-          Agendar
-        </Link>
-      </div>
-    </article>
-  );
+function buildBookingUrl(category: UnifiedServiceCategory): string {
+  const params = new URLSearchParams();
+  if (category.defaultBookingService) {
+    params.set('servico', category.defaultBookingService);
+  }
+  if (category.defaultBookingEquipment) {
+    params.set('equipamento', category.defaultBookingEquipment);
+  }
+  const qs = params.toString();
+  return qs ? `/agendamento?${qs}` : '/agendamento';
 }
 
 export function ServicesPage() {
-  const { settings, services, equipments } = useAppContext();
+  const { settings, trackEvent } = useAppContext();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+
   const rawArea = searchParams.get('area') || searchParams.get('categoria');
-  const [area, setArea] = useState<AreaFilter>(() => normalizeAreaParam(rawArea));
+  const [activeGroup, setActiveGroup] = useState<GroupFilter>(() => normalizeGroupParam(rawArea));
   const [queryText, setQueryText] = useState('');
 
   useEffect(() => {
-    setArea(normalizeAreaParam(searchParams.get('area') || searchParams.get('categoria')));
+    setActiveGroup(normalizeGroupParam(searchParams.get('area') || searchParams.get('categoria')));
   }, [searchParams]);
 
-  // Elimina duplicação: qualquer equipamento com o mesmo slug de um serviço principal fica representado apenas no serviço.
-  const serviceSlugs = useMemo(() => new Set(services.map((s) => s.slug)), [services]);
-  const uniqueEquipments = useMemo(
-    () => equipments.filter((eq) => !serviceSlugs.has(eq.slug)),
-    [equipments, serviceSlugs]
-  );
+  // Smoothly scroll to category anchor when navigating from Home, Search, or 301 redirect
+  useEffect(() => {
+    const hashId = location.hash.replace(/^#/, '').trim();
+    if (!hashId) return;
+    const targetExists = UNIFIED_SERVICE_CATEGORIES.some((cat) => cat.id === hashId);
+    if (!targetExists) return;
+    setActiveGroup('todos');
+    setQueryText('');
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(hashId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [location.hash]);
 
-  const handleAreaChange = (next: AreaFilter) => {
-    setArea(next);
+  const handleGroupChange = (next: GroupFilter) => {
+    setActiveGroup(next);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('categoria');
     if (next === 'todos') {
@@ -271,219 +87,239 @@ export function ServicesPage() {
     setSearchParams(nextParams, { replace: true });
   };
 
-  const countEquipmentsForService = (slug: string, relatedSlugs: string[]) => {
-    const set = new Set<string>();
-    for (const eq of uniqueEquipments) {
-      if (relatedSlugs.includes(eq.slug) || (eq.serviceSlugs || []).includes(slug)) {
-        set.add(eq.slug);
-      }
-    }
-    return set.size;
-  };
-
   const normalizedQuery = normalizeText(queryText);
 
-  const pillarsData = useMemo(() => {
-    return SERVICE_PILLARS.map((pillar) => {
-      const allPillarServices = services.filter((s) => mapServiceToPillar(s.slug) === pillar.id);
-      const allPillarEquipments = uniqueEquipments.filter((e) => mapEquipmentToPillar(e) === pillar.id);
-
-      const matchedServices = allPillarServices.filter((svc) => {
-        if (!normalizedQuery) return true;
-        return normalizeText(
-          `${svc.number} ${svc.title} ${svc.shortTitle} ${svc.intro} ${svc.coveredEquipments.join(' ')}`
-        ).includes(normalizedQuery);
-      });
-
-      const matchedEquipments = allPillarEquipments.filter((item) => {
-        if (!normalizedQuery) return true;
-        return normalizeText(
-          `${item.name} ${item.shortDescription} ${item.categoryLabel} ${item.coveredTypes.join(' ')}`
-        ).includes(normalizedQuery);
-      });
-
-      return {
-        ...pillar,
-        totalCount: allPillarServices.length + allPillarEquipments.length,
-        services: matchedServices,
-        equipments: matchedEquipments,
-      };
+  const filteredCategories = useMemo(() => {
+    return UNIFIED_SERVICE_CATEGORIES.filter((cat) => {
+      if (activeGroup !== 'todos' && cat.group !== activeGroup) return false;
+      if (!normalizedQuery) return true;
+      const hay = normalizeText(
+        `${cat.number} ${cat.title} ${cat.shortTitle} ${cat.groupLabel} ${cat.description} ${cat.coveredEquipments.join(' ')} ${cat.commonProblems.join(' ')}`
+      );
+      return hay.includes(normalizedQuery);
     });
-  }, [services, uniqueEquipments, normalizedQuery]);
+  }, [activeGroup, normalizedQuery]);
 
-  const visiblePillars = useMemo(
-    () =>
-      pillarsData.filter(
-        (p) => (area === 'todos' || p.id === area) && p.services.length + p.equipments.length > 0
-      ),
-    [pillarsData, area]
-  );
-
-  const totalUniqueItems = services.length + uniqueEquipments.length;
-  const totalResults = visiblePillars.reduce(
-    (sum, p) => sum + p.services.length + p.equipments.length,
-    0
-  );
+  const whatsappDigits = settings.whatsappNumber.replace(/[^0-9]/g, '') || '244930372597';
 
   return (
     <>
       <SEOHead
-        title="Serviços Técnicos — Doméstica, Comercial, Industrial e Instalações | Ama Tec"
-        description="Assistência técnica organizada em 4 áreas em Luanda: doméstica, comercial, industrial e instalações. Não cobramos deslocação."
+        title="Serviços de Assistência Técnica em Luanda | Ama Tec"
+        description="Todos os serviços da Ama Tec numa única página: reparação de televisores, máquinas de café, lavar e secar, micro-ondas, exaustores, aspiradores, ginásio, electrónica, computadores, UPS, instalações eléctricas e manutenção."
         path="/servicos"
+        jsonLd={buildServicesJsonLd()}
       />
 
-      <section className="bg-[#0B1F3A] text-white py-12 sm:py-14">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-3">
+      {/* Cabeçalho institucional */}
+      <section className="bg-[#0B1F3A] text-white py-12 sm:py-16">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 space-y-4">
           <p className="text-xs font-semibold text-[#F2B84B] tabular-nums">
-            Serviços Ama Tec · 4 categorias · {totalUniqueItems} páginas técnicas dedicadas
+            Ama Tec Luanda · {UNIFIED_SERVICE_CATEGORIES.length} áreas de assistência técnica
           </p>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight max-w-3xl [text-wrap:balance]">
-            Assistência técnica doméstica, comercial, industrial e instalações
+            Assistência técnica de equipamento electrónico
           </h1>
-          <p className="text-slate-300 max-w-2xl leading-relaxed">
-            Seleccione a categoria ou pesquise pelo equipamento para consultar problemas abrangidos, processo de intervenção, fotografias de trabalhos realizados e solicitar assistência.
+          <p className="text-slate-300 max-w-2xl leading-relaxed text-sm sm:text-base">
+            Consulte todos os nossos serviços organizados numa única página. Escolha a categoria, fale directamente por WhatsApp ou solicite orçamento com agendamento integrado ao Ama Tec 365.
           </p>
           <p className="text-xs font-semibold text-white/90 pt-1">
-            Política comercial: <span className="text-[#F2B84B]">não cobramos deslocação</span> · Orçamento apresentado antes da execução.
+            Política comercial: <span className="text-[#F2B84B]">não cobramos deslocação em Luanda</span> · Orçamento apresentado antes da execução.
           </p>
         </div>
       </section>
 
-      <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10 space-y-10">
-        {/* Barra única de filtros e pesquisa */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10 space-y-8">
+        {/* Filtros por área + pesquisa instantânea */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-1.5 bg-[#F5F8FB] p-1 rounded-xl w-fit">
             <button
               type="button"
-              onClick={() => handleAreaChange('todos')}
+              onClick={() => handleGroupChange('todos')}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                area === 'todos'
+                activeGroup === 'todos'
                   ? 'bg-[#0B1F3A] text-white'
                   : 'text-slate-600 hover:text-[#0B1F3A]'
               }`}
             >
-              Todos ({totalUniqueItems})
+              Todos ({UNIFIED_SERVICE_CATEGORIES.length})
             </button>
-            {pillarsData.map((pillar) => (
-              <button
-                key={pillar.id}
-                type="button"
-                onClick={() => handleAreaChange(pillar.id)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  area === pillar.id
-                    ? 'bg-[#0B1F3A] text-white'
-                    : 'text-slate-600 hover:text-[#0B1F3A]'
-                }`}
-              >
-                {pillar.code}. {pillar.shortLabel} ({pillar.totalCount})
-              </button>
-            ))}
+            {SERVICE_GROUPS.map((group) => {
+              const count = UNIFIED_SERVICE_CATEGORIES.filter((c) => c.group === group.id).length;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  onClick={() => handleGroupChange(group.id)}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    activeGroup === group.id
+                      ? 'bg-[#0B1F3A] text-white'
+                      : 'text-slate-600 hover:text-[#0B1F3A]'
+                  }`}
+                >
+                  {group.label} ({count})
+                </button>
+              );
+            })}
           </div>
 
-          <div className="relative w-full xl:w-80">
+          <div className="relative w-full lg:w-80">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
-              placeholder="Pesquisar serviço ou equipamento..."
-              aria-label="Pesquisar serviço ou equipamento"
+              placeholder="Pesquisar equipamento ou serviço..."
+              aria-label="Pesquisar equipamento ou serviço"
               className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-[#0B1F3A]"
             />
           </div>
         </div>
 
-        {totalResults === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+        {/* Navegação rápida por âncoras das 11 categorias */}
+        {!normalizedQuery && activeGroup === 'todos' && (
+          <nav
+            aria-label="Categorias de serviços"
+            className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap"
+          >
+            {UNIFIED_SERVICE_CATEGORIES.map((cat) => (
+              <a
+                key={cat.id}
+                href={`#${cat.id}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-[#0B1F3A] hover:border-[#123E68] hover:text-[#123E68] transition-colors whitespace-nowrap shrink-0"
+              >
+                <span className="font-mono text-[11px] font-semibold text-slate-400 tabular-nums">
+                  {cat.number}
+                </span>
+                <span>{cat.shortTitle}</span>
+              </a>
+            ))}
+          </nav>
+        )}
+
+        {/* Grelha principal das 11 categorias */}
+        {filteredCategories.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
             <p className="text-base font-bold text-[#0B1F3A]">
-              {queryText.trim()
-                ? `Nenhum serviço encontrado para "${queryText}"`
-                : 'Sem serviços publicados para este filtro'}
+              Nenhum serviço encontrado para "{queryText}"
             </p>
-            <p className="text-sm text-slate-600">
-              Mesmo que o equipamento não esteja listado, pode solicitar uma avaliação técnica no agendamento.
+            <p className="text-sm text-slate-600 max-w-lg mx-auto">
+              Mesmo que o equipamento não esteja listado, a nossa equipa técnica pode avaliá-lo. Indique a marca e a avaria no pedido de assistência.
             </p>
-            <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
-              {(queryText.trim() || area !== 'todos') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQueryText('');
-                    handleAreaChange('todos');
-                  }}
-                  className="px-4 py-2.5 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 cursor-pointer"
-                >
-                  Limpar filtros
-                </button>
-              )}
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setQueryText('');
+                  handleGroupChange('todos');
+                }}
+                className="px-4 py-2.5 rounded-lg border border-slate-300 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-50 cursor-pointer"
+              >
+                Limpar pesquisa
+              </button>
               <Link
                 to="/agendamento"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#123E68]"
               >
                 Solicitar assistência
+                <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
           </div>
         ) : (
-          <div className="space-y-16">
-            {visiblePillars.map((pillar) => (
-              <section key={pillar.id} id={`area-${pillar.id}`} className="space-y-8 scroll-mt-24">
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-slate-200">
-                  <div className="space-y-1 max-w-2xl">
-                    <p className="text-xs font-mono font-semibold text-[#123E68] tabular-nums">
-                      Categoria {pillar.code} · {pillar.services.length + pillar.equipments.length}{' '}
-                      {pillar.services.length + pillar.equipments.length === 1 ? 'item' : 'itens'}
-                    </p>
-                    <h2 className="text-2xl sm:text-3xl font-bold text-[#0B1F3A] tracking-tight">
-                      {pillar.label}
-                    </h2>
-                    <p className="text-sm text-slate-600 leading-relaxed">{pillar.summary}</p>
-                  </div>
-                  {area === 'todos' && !normalizedQuery && (
-                    <button
-                      type="button"
-                      onClick={() => handleAreaChange(pillar.id)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#123E68] hover:text-[#0B1F3A] w-fit whitespace-nowrap cursor-pointer shrink-0"
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
+            {filteredCategories.map((cat) => {
+              const waHref = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+                `Olá Ama Tec, gostaria de solicitar assistência técnica para: ${cat.title}.`
+              )}`;
+              const isHighlighted = location.hash === `#${cat.id}`;
+
+              return (
+                <article
+                  key={cat.id}
+                  id={cat.id}
+                  aria-labelledby={`svc-title-${cat.id}`}
+                  className={`scroll-mt-24 bg-white border rounded-2xl overflow-hidden flex flex-col justify-between transition-colors ${
+                    isHighlighted
+                      ? 'border-[#0B1F3A] ring-2 ring-[#F2B84B]/80'
+                      : 'border-slate-200 hover:border-[#123E68]'
+                  }`}
+                >
+                  <div>
+                    <div
+                      className={`aspect-[16/10] overflow-hidden border-b border-slate-100 ${
+                        cat.imageFit === 'contain' ? 'bg-[#082B64]/5 p-1' : 'bg-[#0B1F3A]'
+                      }`}
                     >
-                      <span>Ver só {pillar.shortLabel}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {pillar.services.length > 0 && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-                    {pillar.services.map((service) => (
-                      <ServiceAreaCard
-                        key={service.slug}
-                        service={service}
-                        linkedCount={countEquipmentsForService(
-                          service.slug,
-                          service.relatedEquipmentSlugs || []
-                        )}
-                        settings={settings}
+                      <SkeletonImage
+                        wrapperClassName="w-full h-full"
+                        src={cat.imageUrl}
+                        fallbackSrc="/src/assets/images/hero_amatec_lab_1796190587336.jpg"
+                        fallbackTitle={cat.shortTitle}
+                        alt={cat.title}
+                        loading="lazy"
+                        className={`w-full h-full ${
+                          cat.imageFit === 'contain' ? 'object-contain' : 'object-cover'
+                        }`}
                       />
-                    ))}
-                  </div>
-                )}
+                    </div>
 
-                {pillar.equipments.length > 0 && (
-                  <div className="space-y-4">
-                    {pillar.services.length > 0 && (
-                      <h3 className="text-sm font-bold text-[#0B1F3A] pt-1">
-                        Especialidades por equipamento — {pillar.shortLabel} ({pillar.equipments.length})
-                      </h3>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
-                      {pillar.equipments.map((item) => (
-                        <EquipmentServiceCard key={item.slug} item={item} settings={settings} />
-                      ))}
+                    <div className="p-6 space-y-4">
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-medium text-slate-500 tabular-nums">
+                          <span className="font-mono font-semibold text-[#123E68]">{cat.number}.</span>{' '}
+                          {cat.groupLabel}
+                        </p>
+                        <h2
+                          id={`svc-title-${cat.id}`}
+                          className="text-lg font-bold text-[#0B1F3A] leading-snug tracking-tight"
+                        >
+                          {cat.title}
+                        </h2>
+                        <p className="text-sm text-slate-600 leading-relaxed">{cat.description}</p>
+                      </div>
+
+                      <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                        <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          Equipamentos abrangidos
+                        </h3>
+                        <ul className="space-y-1 text-xs text-slate-700 leading-relaxed">
+                          {cat.coveredEquipments.map((eq) => (
+                            <li key={eq} className="flex items-start gap-2">
+                              <span
+                                aria-hidden="true"
+                                className="w-1.5 h-1.5 rounded-full bg-[#123E68] shrink-0 mt-1.5"
+                              />
+                              <span>{eq}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
                   </div>
-                )}
-              </section>
-            ))}
+
+                  <div className="px-6 pb-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5">
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => trackEvent('whatsapp_click', `/servicos#${cat.id}`)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] transition-colors whitespace-nowrap sm:flex-1"
+                    >
+                      <SocialBrandIcon platform="WhatsApp" tone="current" className="w-3.5 h-3.5 shrink-0" />
+                      <span>WhatsApp</span>
+                    </a>
+                    <Link
+                      to={buildBookingUrl(cat)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#123E68] transition-colors whitespace-nowrap sm:flex-[1.3]"
+                    >
+                      <span>Pedir orçamento</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
 
@@ -491,10 +327,10 @@ export function ServicesPage() {
         <div className="bg-[#0B1F3A] text-white rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="text-xl font-bold tracking-tight">
-              Não encontrou o seu equipamento listado?
+              Precisa de diagnóstico ou orçamento para outro equipamento?
             </h2>
             <p className="text-sm text-slate-300">
-              Registe o pedido no agendamento indicando marca e avaria. Não cobramos deslocação em Luanda.
+              Registe o seu pedido no formulário integrado ao Ama Tec 365. Não cobramos deslocação em Luanda.
             </p>
           </div>
           <div className="flex flex-wrap gap-3 shrink-0">
@@ -508,7 +344,7 @@ export function ServicesPage() {
               to="/agendamento"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#F2B84B] text-[#0B1F3A] text-xs font-bold hover:bg-[#eab03e] whitespace-nowrap"
             >
-              Pedir diagnóstico
+              Agendar assistência
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

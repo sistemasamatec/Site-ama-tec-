@@ -6,9 +6,7 @@ type RouteLoader = () => Promise<unknown>;
 const routeLoaders: Array<{ match: (path: string) => boolean; load: RouteLoader }> = [
   { match: (p) => p === '/', load: () => import('../pages/HomePage') },
   { match: (p) => p === '/sobre-nos', load: () => import('../pages/AboutPage') },
-  { match: (p) => p === '/servicos', load: () => import('../pages/ServicesPage') },
-  { match: (p) => p.startsWith('/servicos/'), load: () => import('../pages/UnifiedServiceDetailPage') },
-  { match: (p) => p.startsWith('/equipamentos/'), load: () => import('../pages/UnifiedServiceDetailPage') },
+  { match: (p) => p === '/servicos' || p.startsWith('/servicos/') || p === '/equipamentos' || p.startsWith('/equipamentos/'), load: () => import('../pages/ServicesPage') },
   { match: (p) => p === '/agendamento', load: () => import('../pages/SchedulingPage') },
   { match: (p) => p === '/como-funciona', load: () => import('../pages/HowItWorksPage') },
   { match: (p) => p === '/portfolio' || p === '/galeria', load: () => import('../pages/PortfolioPage') },

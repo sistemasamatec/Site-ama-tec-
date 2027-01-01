@@ -14,7 +14,7 @@ export type ErpStatus =
 
 export interface AuditLogRecord {
   id?: string;
-  entityType: 'portfolio' | 'blog' | 'settings' | 'video' | 'job' | 'service' | 'equipment' | 'social_proof';
+  entityType: 'portfolio' | 'blog' | 'settings' | 'video' | 'job' | 'service' | 'equipment' | 'social_proof' | 'promotion';
   entityId: string;
   action: string;
   actorUid: string;
@@ -420,3 +420,25 @@ export interface PublicCandidateStatusView {
   }[];
 }
 
+export type PromotionFormat = '4:5' | '1:1' | '9:16' | '16:9';
+export type PromotionImageFit = 'contain' | 'cover';
+
+export interface PromotionItemRecord {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  imageUrl: string;
+  imageFit?: PromotionImageFit;
+  format: PromotionFormat;
+  serviceCategoryId?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  whatsappText?: string;
+  adCaption?: string;
+  validUntil?: string;
+  published: boolean;
+  isDefaultSource?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}

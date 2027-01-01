@@ -18,7 +18,7 @@
       "description": "Append-only CMS administrative audit trail.",
       "type": "object",
       "properties": {
-        "entityType": { "type": "string", "enum": ["portfolio", "blog", "settings", "video", "job", "service", "equipment", "social_proof"] },
+        "entityType": { "type": "string", "enum": ["portfolio", "blog", "settings", "video", "job", "service", "equipment", "social_proof", "promotion"] },
         "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "action": { "type": "string", "minLength": 2, "maxLength": 80 },
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -338,6 +338,36 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PromotionItem": {
+      "title": "PromotionItem",
+      "description": "Public promotional campaign or social media ad banner managed via Admin CMS (no customer PII).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 360 },
+        "badge": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "imageFit": { "type": "string", "enum": ["contain", "cover"] },
+        "format": { "type": "string", "enum": ["4:5", "1:1", "9:16", "16:9"] },
+        "serviceCategoryId": { "type": "string", "maxLength": 80 },
+        "ctaLabel": { "type": "string", "maxLength": 60 },
+        "ctaUrl": { "type": "string", "maxLength": 300 },
+        "whatsappText": { "type": "string", "maxLength": 300 },
+        "adCaption": { "type": "string", "maxLength": 1500 },
+        "validUntil": { "type": "string", "maxLength": 32 },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "imageUrl",
+        "format",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -380,6 +410,10 @@
     "/social_proof/{itemId}": {
       "schema": { "$ref": "#/entities/SocialProofItem" },
       "description": "Public social proof links and archived posts/screenshots from social media."
+    },
+    "/promotions/{promoId}": {
+      "schema": { "$ref": "#/entities/PromotionItem" },
+      "description": "Public promotional campaigns and social media ad banners."
     }
   }
 }

@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type, type FunctionDeclaration, type Content } from '@google/genai';
 import { EQUIPMENT_CATALOG } from './src/data/catalog.ts';
 import { SERVICES_CATALOG } from './src/data/services.ts';
+import { resolveLegacyServiceRedirectUrl } from './src/data/serviceCategories.ts';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 import {
   isErpConfigured,
@@ -864,14 +865,14 @@ function executeCatalogSearch(queryText: string) {
       slug: e.slug,
       name: e.name,
       category: e.categoryLabel,
-      url: `/servicos/${e.slug}`,
+      url: resolveLegacyServiceRedirectUrl(e.slug),
       commonProblems: e.commonProblems,
       note: 'A reparação depende sempre de avaliação técnica prévia.',
     })),
     services: matchedServices.map((s) => ({
       slug: s.slug,
       title: s.title,
-      url: `/servicos/${s.slug}`,
+      url: resolveLegacyServiceRedirectUrl(s.slug),
     })),
   };
 }
@@ -2655,8 +2656,6 @@ Página actual do visitante: ${safeCurrentPath}`;
     const allUrls = Array.from(
       new Set([
         ...staticRoutes,
-        ...SERVICES_CATALOG.map((s) => `/servicos/${s.slug}`),
-        ...EQUIPMENT_CATALOG.map((e) => `/servicos/${e.slug}`),
         ...blogRoutes,
         ...activeJobRoutes,
       ])
@@ -2670,6 +2669,17 @@ Página actual do visitante: ${safeCurrentPath}`;
 
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'Endpoint não encontrado.' });
+  });
+
+  // Real HTTP 301 redirects from legacy subservice & equipment URLs to unified /servicos#<category-id>
+  app.get('/equipamentos', (_req: Request, res: Response) => {
+    res.redirect(301, '/servicos');
+  });
+  app.get('/equipamentos/:slug', (req: Request, res: Response) => {
+    res.redirect(301, resolveLegacyServiceRedirectUrl(String(req.params.slug || '')));
+  });
+  app.get('/servicos/:slug', (req: Request, res: Response) => {
+    res.redirect(301, resolveLegacyServiceRedirectUrl(String(req.params.slug || '')));
   });
 
   // Vite integration in development / static dist in production

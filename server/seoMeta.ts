@@ -1,5 +1,6 @@
 import { EQUIPMENT_CATALOG } from '../src/data/catalog.ts';
 import { SERVICES_CATALOG } from '../src/data/services.ts';
+import { buildServicesJsonLd, resolveLegacyServiceCategoryId } from '../src/data/serviceCategories.ts';
 import { DEFAULT_BLOG_POSTS } from '../src/data/defaultContent.ts';
 import { buildFaqPageJsonLd } from '../src/data/faq.ts';
 import { buildJobPostingJsonLd, isJobPubliclyActive } from '../src/data/careers.ts';
@@ -49,8 +50,12 @@ const STATIC: Record<string, { title: string; description: string }> = {
       'Assistência técnica de equipamentos eletrónicos, eletrodomésticos, informática e industriais em Luanda. Peça o seu agendamento online.',
   },
   '/sobre-nos': { title: 'Sobre a Ama Tec | Assistência Técnica em Luanda', description: 'Conheça a Ama Tec, a sua assistência técnica de equipamentos eletrónicos em Luanda.' },
-  '/servicos': { title: 'Serviços de Assistência Técnica | Ama Tec', description: 'Reparação de eletrodomésticos, equipamentos industriais, eletrónica e informática em Luanda.' },
-  '/equipamentos': { title: 'Equipamentos que Reparamos | Ama Tec', description: 'Catálogo de equipamentos reparados pela Ama Tec em Luanda.' },
+  '/servicos': {
+    title: 'Serviços de Assistência Técnica em Luanda | Ama Tec',
+    description:
+      'Reparação de televisores, máquinas de café, máquinas de lavar e secar, micro-ondas, fornos, exaustores, aspiradores, ginásio, electrónica, computadores, impressoras, UPS, instalações eléctricas e manutenção em Luanda.',
+  },
+  '/equipamentos': { title: 'Serviços de Assistência Técnica em Luanda | Ama Tec', description: 'Todos os serviços e equipamentos reparados pela Ama Tec em Luanda numa única página.' },
   '/agendamento': { title: 'Agendar Assistência Técnica | Ama Tec', description: 'Peça o seu agendamento de assistência técnica online. Resposta rápida da equipa Ama Tec.' },
   '/como-funciona': { title: 'Como Funciona | Ama Tec', description: 'Veja como funciona o atendimento da Ama Tec: pedido, diagnóstico, orçamento e reparação.' },
   '/portfolio': { title: 'Portfólio e Galeria | Ama Tec', description: 'Trabalhos e equipamentos reparados pela equipa Ama Tec.' },
@@ -106,15 +111,18 @@ export function resolvePageMeta(
       ...STATIC['/servicos'],
       path: '/servicos',
       status: 200,
+      jsonLd: buildServicesJsonLd(),
     };
   }
   if (STATIC[p]) {
     const pageJsonLd =
       p === '/' || p === '/contactos'
         ? LOCAL_BUSINESS_JSON_LD
-        : p === '/faq'
-          ? buildFaqPageJsonLd()
-          : undefined;
+        : p === '/servicos'
+          ? buildServicesJsonLd()
+          : p === '/faq'
+            ? buildFaqPageJsonLd()
+            : undefined;
     return {
       ...STATIC[p],
       path: p,
@@ -124,49 +132,21 @@ export function resolvePageMeta(
     };
   }
 
-  const svc = p.match(/^\/servicos\/([a-z0-9-]+)$/);
-  if (svc) {
-    const s = SERVICES_CATALOG.find((x) => x.slug === svc[1]);
-    if (s) {
+  const legacyMatch = p.match(/^\/(?:servicos|equipamentos)\/([a-z0-9-]+)$/);
+  if (legacyMatch) {
+    const slug = legacyMatch[1];
+    const hasMatch =
+      Boolean(resolveLegacyServiceCategoryId(slug)) ||
+      SERVICES_CATALOG.some((x) => x.slug === slug) ||
+      EQUIPMENT_CATALOG.some((x) => x.slug === slug);
+    if (hasMatch) {
       return {
-        title: s.seoTitle,
-        description: s.seoDescription,
-        path: p,
+        ...STATIC['/servicos'],
+        path: '/servicos',
         status: 200,
-        jsonLd: {
-          '@context': 'https://schema.org',
-          '@type': 'Service',
-          name: s.title,
-          description: s.seoDescription,
-          areaServed: { '@type': 'City', name: 'Luanda' },
-          provider: { '@type': 'LocalBusiness', name: 'Ama Tec' },
-        },
+        jsonLd: buildServicesJsonLd(),
       };
     }
-    const e = EQUIPMENT_CATALOG.find((x) => x.slug === svc[1]);
-    if (e) {
-      return {
-        title: e.seoTitle,
-        description: e.seoDescription,
-        path: p,
-        status: 200,
-        jsonLd: {
-          '@context': 'https://schema.org',
-          '@type': 'Service',
-          name: e.name,
-          description: e.seoDescription,
-          areaServed: { '@type': 'City', name: 'Luanda' },
-          provider: { '@type': 'LocalBusiness', name: 'Ama Tec' },
-        },
-      };
-    }
-  }
-  const eq = p.match(/^\/equipamentos\/([a-z0-9-]+)$/);
-  if (eq) {
-    const e = EQUIPMENT_CATALOG.find((x) => x.slug === eq[1]);
-    if (e) return { title: e.seoTitle, description: e.seoDescription, path: `/servicos/${e.slug}`, status: 200 };
-    const s = SERVICES_CATALOG.find((x) => x.slug === eq[1]);
-    if (s) return { title: s.seoTitle, description: s.seoDescription, path: `/servicos/${s.slug}`, status: 200 };
   }
 
   const jobMatch = p.match(/^\/carreiras\/vaga\/([a-z0-9_-]{3,128})$/);

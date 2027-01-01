@@ -65,7 +65,7 @@ service cloud.firestore {
     function isValidAuditLog(data) {
       return data.keys().hasAll(['entityType', 'entityId', 'action', 'actorUid', 'details', 'createdAt']) &&
         data.keys().hasOnly(['entityType', 'entityId', 'action', 'actorUid', 'actorEmail', 'details', 'createdAt']) &&
-        data.entityType in ['portfolio', 'blog', 'settings', 'video', 'job', 'service', 'equipment', 'social_proof'] &&
+        data.entityType in ['portfolio', 'blog', 'settings', 'video', 'job', 'service', 'equipment', 'social_proof', 'promotion'] &&
         data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
         data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
         isValidId(data.actorUid) &&
@@ -355,6 +355,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPromotionItem(data) {
+      return data.keys().hasAll([
+          'title', 'imageUrl', 'format', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'subtitle', 'badge', 'imageUrl', 'imageFit', 'format',
+          'serviceCategoryId', 'ctaLabel', 'ctaUrl', 'whatsappText',
+          'adCaption', 'validUntil', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        isValidOptionalString(data, 'subtitle', 360) &&
+        isValidOptionalString(data, 'badge', 40) &&
+        data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 400 &&
+        (!('imageFit' in data) || data.imageFit in ['contain', 'cover']) &&
+        data.format in ['4:5', '1:1', '9:16', '16:9'] &&
+        isValidOptionalString(data, 'serviceCategoryId', 80) &&
+        isValidOptionalString(data, 'ctaLabel', 60) &&
+        isValidOptionalString(data, 'ctaUrl', 300) &&
+        isValidOptionalString(data, 'whatsappText', 300) &&
+        isValidOptionalString(data, 'adCaption', 1500) &&
+        isValidOptionalString(data, 'validUntil', 32) &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // 1. Admins
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
@@ -463,6 +489,17 @@ service cloud.firestore {
       allow update: if isValidId(itemId) && isAdmin() && isValidSocialProofItem(incoming()) &&
         incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // 11. Promotions & Social Media Ads (public only when published; full CRUD by Admin, no PII)
+    match /promotions/{promoId} {
+      allow get: if isValidId(promoId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isValidId(promoId) && isAdmin() && isValidPromotionItem(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(promoId) && isAdmin() && isValidPromotionItem(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(promoId) && isAdmin();
     }
   }
 }

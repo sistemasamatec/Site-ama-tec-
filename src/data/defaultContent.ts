@@ -27,7 +27,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsRecord = {
   address: 'Golf 2, Rua dos Príncipes, Luanda, Angola',
   announcementText: '',
   heroBadge: 'Luanda, Angola · NIF 5001399837',
-  heroTitle: 'Assistência Técnica Profissional. Soluções que devolvem vida aos seus equipamentos.',
+  heroTitle: 'Assistência técnica de equipamento electrónico',
   heroSubtitle: 'Reparação, manutenção e instalação de equipamentos domésticos, comerciais e industriais.',
   ctaTitle: 'Tem um equipamento avariado? A Ama Tec está pronta para ajudar.',
   ctaSubtitle: 'Registe o seu pedido em poucos minutos com integração directa ao nosso ERP.',

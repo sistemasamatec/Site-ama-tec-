@@ -15,6 +15,10 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
+import {
+  UNIFIED_SERVICE_CATEGORIES,
+  resolveLegacyServiceRedirectUrl,
+} from '../data/serviceCategories';
 import { navigateWithTransition, prefetchRoute } from '../lib/routePrefetch';
 
 interface CommandItem {
@@ -44,7 +48,7 @@ export function openCommandMenu(showShortcuts = false): void {
 
 export function CommandMenu() {
   const navigate = useNavigate();
-  const { settings, services: liveServices, equipments: liveEquipments, isAdmin } = useAppContext();
+  const { settings, equipments: liveEquipments, isAdmin } = useAppContext();
   const [open, setOpen] = useState(false);
   const [queryText, setQueryText] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -117,6 +121,8 @@ export function CommandMenu() {
 
     const pages: CommandItem[] = [
       { id: 'pg-home', group: 'Páginas', label: 'Página Inicial', subtitle: 'Visão geral Ama Tec Luanda', keywords: 'inicio home principal', to: '/', icon: 'page' },
+      { id: 'pg-promos', group: 'Páginas', label: 'Promoções & Campanhas', subtitle: 'Anúncios activos e cartazes oficiais da Ama Tec', keywords: 'promocoes campanhas anuncios cartaz banner destaque desconto', to: '/#promocoes', icon: 'page' },
+      { id: 'pg-ads-studio', group: 'Acções Rápidas', label: 'Criador de Anúncios (Admin)', subtitle: 'Gerar cartazes 4:5, 1:1, 9:16 e 16:9 para redes sociais', keywords: 'criar anuncio redes sociais instagram facebook whatsapp cartaz', to: '/admin?aba=promotions', icon: 'admin' },
       { id: 'pg-about', group: 'Páginas', label: 'Sobre Nós', subtitle: 'Identidade institucional e valores técnicos', keywords: 'sobre empresa historia nif', to: '/sobre-nos', icon: 'page' },
       { id: 'pg-how', group: 'Páginas', label: 'Como Funciona', subtitle: 'Fluxo de diagnóstico, orçamento e reparação', keywords: 'processo fluxo garantia etapas', to: '/como-funciona', icon: 'page' },
       { id: 'pg-portfolio', group: 'Páginas', label: 'Portfólio & Galeria', subtitle: 'Intervenções documentadas em fotos e vídeos', keywords: 'portfolio galeria fotos trabalhos casos antes depois', to: '/portfolio', icon: 'page' },
@@ -135,31 +141,35 @@ export function CommandMenu() {
       { id: 'pg-cookies', group: 'Páginas', label: 'Política de Cookies', subtitle: 'Armazenamento local técnico e privacidade', keywords: 'cookies armazenamento local turnstile', to: '/cookies', icon: 'page' },
     ];
 
-    const services: CommandItem[] = liveServices.map((svc) => ({
-      id: `svc-${svc.slug}`,
+    const unifiedCategories: CommandItem[] = UNIFIED_SERVICE_CATEGORIES.map((cat) => ({
+      id: `cat-${cat.id}`,
       group: 'Serviços',
-      label: `${svc.number}. ${svc.title}`,
-      subtitle: svc.intro.slice(0, 78) + (svc.intro.length > 78 ? '…' : ''),
-      keywords: `${svc.title} ${svc.coveredEquipments.join(' ')} ${svc.evaluatedProblems.join(' ')}`,
-      to: `/servicos/${svc.slug}`,
+      label: `${cat.number}. ${cat.title}`,
+      subtitle: `${cat.groupLabel} · ${cat.coveredEquipments.slice(0, 2).join(', ')}`,
+      keywords: `${cat.title} ${cat.shortTitle} ${cat.groupLabel} ${cat.coveredEquipments.join(' ')} ${cat.commonProblems.join(' ')} ${cat.legacySlugs.join(' ')}`,
+      to: `/servicos#${cat.id}`,
       icon: 'service',
     }));
 
-    const serviceSlugSet = new Set(liveServices.map((s) => s.slug));
+    const seenEquipmentSlugs = new Set<string>();
     const equipment: CommandItem[] = liveEquipments
-      .filter((eq) => !serviceSlugSet.has(eq.slug))
+      .filter((eq) => {
+        if (seenEquipmentSlugs.has(eq.slug)) return false;
+        seenEquipmentSlugs.add(eq.slug);
+        return true;
+      })
       .map((eq) => ({
         id: `eq-${eq.slug}`,
-        group: 'Serviços',
+        group: 'Equipamentos',
         label: eq.name,
         subtitle: `${eq.categoryLabel} · ${eq.coveredTypes.slice(0, 2).join(', ')}`,
         keywords: `${eq.name} ${eq.categoryLabel} ${eq.coveredTypes.join(' ')} ${eq.commonProblems.join(' ')}`,
-        to: `/servicos/${eq.slug}`,
+        to: resolveLegacyServiceRedirectUrl(eq.slug),
         icon: 'equipment',
       }));
 
-    return [...actions, ...pages, ...services, ...equipment];
-  }, [settings.whatsappNumber, liveServices, liveEquipments, isAdmin]);
+    return [...actions, ...pages, ...unifiedCategories, ...equipment];
+  }, [settings.whatsappNumber, liveEquipments, isAdmin]);
 
   const filtered = useMemo(() => {
     const q = normalizeSearch(queryText);

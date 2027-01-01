@@ -59,6 +59,7 @@ import { AdminCareersHrTab } from '../components/careers/AdminCareersHrTab';
 import { AdminServicesCrudTab } from '../components/AdminServicesCrudTab';
 import { AdminEquipmentsCrudTab } from '../components/AdminEquipmentsCrudTab';
 import { AdminSocialProofTab } from '../components/AdminSocialProofTab';
+import { AdminPromotionsTab } from '../components/AdminPromotionsTab';
 import {
   defaultEquipmentToRecord,
   defaultServiceToRecord,
@@ -77,6 +78,7 @@ import {
   subscribePublicEquipments,
   subscribePublicJobPostings,
   subscribePublicPortfolio,
+  subscribePublicPromotions,
   subscribePublicServices,
   subscribePublicSocialProof,
   subscribePublicVideoGallery,
@@ -106,6 +108,7 @@ import type {
   EquipmentItemRecord,
   JobPostingRecord,
   PortfolioItemRecord,
+  PromotionItemRecord,
   ServerMetricsSnapshot,
   ServiceItemRecord,
   SiteSettingsRecord,
@@ -124,6 +127,7 @@ type AdminTab =
   | 'content'
   | 'youtube_videos'
   | 'social_proof'
+  | 'promotions'
   | 'google_maps'
   | 'site_control'
   | 'brand_logo'
@@ -138,6 +142,7 @@ export function ErpAdminPage() {
     if (q === 'servicos') return 'services';
     if (q === 'equipamentos') return 'equipments';
     if (q === 'prova-social' || q === 'prova_social' || q === 'social') return 'social_proof';
+    if (q === 'promocoes' || q === 'anuncios' || q === 'campanhas') return 'promotions';
     const valid: AdminTab[] = [
       'messages',
       'services',
@@ -146,6 +151,7 @@ export function ErpAdminPage() {
       'content',
       'youtube_videos',
       'social_proof',
+      'promotions',
       'google_maps',
       'site_control',
       'brand_logo',
@@ -179,6 +185,7 @@ export function ErpAdminPage() {
   const [blogPosts, setBlogPosts] = useState<BlogPostRecord[]>([]);
   const [videoItems, setVideoItems] = useState<VideoGalleryItemRecord[]>([]);
   const [socialProofItems, setSocialProofItems] = useState<SocialProofItemRecord[]>([]);
+  const [promotionItems, setPromotionItems] = useState<PromotionItemRecord[]>([]);
   const [jobPostings, setJobPostings] = useState<JobPostingRecord[]>([]);
   const [dbServices, setDbServices] = useState<ServiceItemRecord[]>([]);
   const [dbEquipments, setDbEquipments] = useState<EquipmentItemRecord[]>([]);
@@ -391,6 +398,7 @@ export function ErpAdminPage() {
     const u10 = subscribePublicServices(setDbServices, true);
     const u11 = subscribePublicEquipments(setDbEquipments, true);
     const u12 = subscribePublicSocialProof(setSocialProofItems, true);
+    const u13 = subscribePublicPromotions(setPromotionItems, true);
     void loadServerData();
     return () => {
       u3();
@@ -402,6 +410,7 @@ export function ErpAdminPage() {
       u10();
       u11();
       u12();
+      u13();
     };
   }, [authReady, user, isAdmin, loadServerData]);
 
@@ -1680,6 +1689,7 @@ export function ErpAdminPage() {
             { id: 'careers_hr' as const, label: `Carreiras & RH (${jobPostings.length})` },
             { id: 'content' as const, label: 'Blog & Portfólio' },
             { id: 'youtube_videos' as const, label: `YouTube & Vídeos (${videoItems.length})` },
+            { id: 'promotions' as const, label: `Promoções & Anúncios (${promotionItems.length})` },
             { id: 'social_proof' as const, label: `Prova Social (${socialProofItems.length})` },
             { id: 'google_maps' as const, label: 'Google Maps & Localização' },
             { id: 'site_control' as const, label: 'Imagens, Textos & Contactos' },
@@ -1759,6 +1769,23 @@ export function ErpAdminPage() {
               />
             )}
           </div>
+        )}
+
+        {tab === 'promotions' && user && (
+          <AdminPromotionsTab
+            user={user}
+            items={promotionItems}
+            settings={settings}
+            galleryOptions={galleryOptions}
+            onUploaded={() => void loadServerData()}
+            onFeedback={(msg, variant = 'success') => {
+              if (variant === 'error') {
+                notifyError(msg, msg, { toastTitle: 'Erro em Promoções' });
+              } else {
+                notifySuccess(msg, { toastTitle: 'Promoções & Anúncios' });
+              }
+            }}
+          />
         )}
 
         {tab === 'social_proof' && user && (
@@ -2777,7 +2804,7 @@ export function ErpAdminPage() {
                       Banner Principal por Serviço ({effectiveAdminServices.length} serviços)
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      Personalize o banner principal exibido no topo de cada aba de serviço (`/servicos/...`).
+                      Personalize os dados ligados ao catálogo de serviços apresentado na página unificada (`/servicos`).
                     </p>
                   </div>
                   <button

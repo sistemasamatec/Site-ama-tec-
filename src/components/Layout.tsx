@@ -10,6 +10,7 @@ import {
   Search,
 } from 'lucide-react';
 import { AMA_TEC_INFO } from '../data/defaultContent';
+import { UNIFIED_SERVICE_CATEGORIES } from '../data/serviceCategories';
 import { useAppContext } from '../context/AppContext';
 import { isSafeImageUrl } from '../lib/mediaHelpers';
 import { SmartLink } from './SmartLink';
@@ -20,7 +21,7 @@ import { getConnectedSocialChannels } from './VideoCardPlayer';
 import { SocialBrandIcon, SocialChannelLinks } from './SocialBrandIcons';
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const { settings, services, mapsQuotaExceeded, isAdmin, trackEvent } = useAppContext();
+  const { settings, mapsQuotaExceeded, isAdmin, trackEvent } = useAppContext();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [footerLogoFailed, setFooterLogoFailed] = useState(false);
   const [footerFallbackFailed, setFooterFallbackFailed] = useState(false);
@@ -55,6 +56,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { label: 'Início', to: '/' },
     { label: 'Sobre Nós', to: '/sobre-nos' },
     { label: 'Serviços', to: '/servicos' },
+    { label: 'Promoções & Campanhas', to: '/#promocoes' },
     { label: 'Agendamento', to: '/agendamento' },
     { label: 'Como Funciona', to: '/como-funciona' },
     { label: 'Portfólio & Vídeos', to: '/portfolio' },
@@ -182,23 +184,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
 
-              <div className="space-y-1 border-t border-slate-100 pt-3">
-                <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Serviços Especializados ({services.length})
-                </p>
-                <div className="grid grid-cols-1 gap-0.5">
-                  {services.map((svc) => (
-                    <SmartLink
-                      key={svc.slug}
-                      to={`/servicos/${svc.slug}`}
-                      className="px-3 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-[#F5F8FB]"
-                    >
-                      <span className="tabular-nums">{svc.number}.</span> {svc.title}
-                    </SmartLink>
-                  ))}
-                </div>
-              </div>
-
               <SmartLink
                 to="/agendamento"
                 className="block w-full text-center px-4 py-3 bg-[#0B1F3A] text-white text-sm font-semibold squircle-md"
@@ -278,15 +263,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div>
-            <h3 className="text-sm font-semibold text-white mb-4">Todos os Serviços</h3>
+            <h3 className="text-sm font-semibold text-white mb-4">
+              <SmartLink to="/servicos" className="hover:text-[#F2B84B] transition-colors">
+                Serviços
+              </SmartLink>
+            </h3>
             <ul className="space-y-2 text-xs text-slate-300">
-              {services.map((svc) => (
-                <li key={svc.slug}>
+              {UNIFIED_SERVICE_CATEGORIES.map((cat) => (
+                <li key={cat.id}>
                   <SmartLink
-                    to={`/servicos/${svc.slug}`}
+                    to={`/servicos#${cat.id}`}
                     className="hit-slop hover:text-[#F2B84B] transition-colors"
                   >
-                    <span className="tabular-nums">{svc.number}.</span> {svc.title}
+                    <span className="tabular-nums">{cat.number}.</span> {cat.shortTitle}
                   </SmartLink>
                 </li>
               ))}

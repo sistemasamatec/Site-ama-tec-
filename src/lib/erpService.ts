@@ -33,6 +33,9 @@ import type {
   EquipmentItemRecord,
   JobPostingRecord,
   PortfolioItemRecord,
+  PromotionFormat,
+  PromotionImageFit,
+  PromotionItemRecord,
   ServiceFaqItem,
   ServiceItemRecord,
   SiteSettingsRecord,
@@ -1296,3 +1299,143 @@ export async function recordSocialProofAuditLogAdmin(
   }
 }
 
+const VALID_PROMOTION_FORMATS: PromotionFormat[] = ['4:5', '1:1', '9:16', '16:9'];
+const VALID_PROMOTION_FITS: PromotionImageFit[] = ['contain', 'cover'];
+
+function sanitizePromotionCtaUrl(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '/agendamento';
+  if (trimmed.startsWith('/')) return cleanStr(trimmed, 300);
+  const safe = safeExternalHref(trimmed);
+  return safe ? cleanStr(safe, 300) : '/agendamento';
+}
+
+export function subscribePublicPromotions(
+  cb: (items: PromotionItemRecord[]) => void,
+  includeDrafts = false
+): Unsubscribe {
+  const q = includeDrafts
+    ? query(collection(db, 'promotions'), limit(40))
+    : query(collection(db, 'promotions'), where('published', '==', true), limit(12));
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as PromotionItemRecord) })));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'promotions')
+  );
+}
+
+export async function savePromotionItemAdmin(
+  item: Omit<PromotionItemRecord, 'createdAt' | 'updatedAt' | 'isDefaultSource'>
+): Promise<string> {
+  const rawId = (item.id || `promo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '_');
+  const id = rawId.slice(0, 128);
+  const path = `promotions/${id}`;
+  const format: PromotionFormat = VALID_PROMOTION_FORMATS.includes(item.format) ? item.format : '4:5';
+  const imageFit: PromotionImageFit =
+    item.imageFit && VALID_PROMOTION_FITS.includes(item.imageFit) ? item.imageFit : 'contain';
+  try {
+    await setDoc(doc(db, 'promotions', id), {
+      title: cleanStr(item.title, 140),
+      subtitle: cleanStr(item.subtitle, 360),
+      badge: cleanStr(item.badge, 40),
+      imageUrl: cleanStr(item.imageUrl, 400),
+      imageFit,
+      format,
+      serviceCategoryId: cleanStr(item.serviceCategoryId, 80),
+      ctaLabel: cleanStr(item.ctaLabel || 'Solicitar orçamento', 60),
+      ctaUrl: sanitizePromotionCtaUrl(item.ctaUrl),
+      whatsappText: cleanStr(item.whatsappText, 300),
+      adCaption: cleanStr(item.adCaption, 1500),
+      validUntil: cleanStr(item.validUntil, 32),
+      published: Boolean(item.published),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+    throw err;
+  }
+}
+
+export async function updatePromotionItemAdmin(
+  promoId: string,
+  patch: Partial<Omit<PromotionItemRecord, 'id' | 'createdAt' | 'updatedAt' | 'isDefaultSource'>>
+): Promise<void> {
+  const path = `promotions/${promoId}`;
+  try {
+    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.title !== undefined) payload.title = cleanStr(patch.title, 140);
+    if (patch.subtitle !== undefined) payload.subtitle = cleanStr(patch.subtitle, 360);
+    if (patch.badge !== undefined) payload.badge = cleanStr(patch.badge, 40);
+    if (patch.imageUrl !== undefined) payload.imageUrl = cleanStr(patch.imageUrl, 400);
+    if (patch.imageFit !== undefined && VALID_PROMOTION_FITS.includes(patch.imageFit)) {
+      payload.imageFit = patch.imageFit;
+    }
+    if (patch.format !== undefined && VALID_PROMOTION_FORMATS.includes(patch.format)) {
+      payload.format = patch.format;
+    }
+    if (patch.serviceCategoryId !== undefined) {
+      payload.serviceCategoryId = cleanStr(patch.serviceCategoryId, 80);
+    }
+    if (patch.ctaLabel !== undefined) payload.ctaLabel = cleanStr(patch.ctaLabel, 60);
+    if (patch.ctaUrl !== undefined) payload.ctaUrl = sanitizePromotionCtaUrl(patch.ctaUrl);
+    if (patch.whatsappText !== undefined) payload.whatsappText = cleanStr(patch.whatsappText, 300);
+    if (patch.adCaption !== undefined) payload.adCaption = cleanStr(patch.adCaption, 1500);
+    if (patch.validUntil !== undefined) payload.validUntil = cleanStr(patch.validUntil, 32);
+    if (patch.published !== undefined) payload.published = Boolean(patch.published);
+    await updateDoc(doc(db, 'promotions', promoId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function togglePromotionPublishAdmin(
+  promoId: string,
+  published: boolean
+): Promise<void> {
+  const path = `promotions/${promoId}`;
+  try {
+    await updateDoc(doc(db, 'promotions', promoId), {
+      published,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePromotionItemAdmin(promoId: string): Promise<void> {
+  const path = `promotions/${promoId}`;
+  try {
+    await deleteDoc(doc(db, 'promotions', promoId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function recordPromotionAuditLogAdmin(
+  actorUid: string,
+  actorEmail: string | undefined,
+  entityId: string,
+  action: string,
+  details: string
+): Promise<void> {
+  const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    await setDoc(doc(db, 'audit_logs', id), {
+      entityType: 'promotion',
+      entityId: cleanStr(entityId, 128),
+      action: cleanStr(action, 80),
+      actorUid: cleanStr(actorUid, 128),
+      actorEmail: cleanStr(actorEmail, 200),
+      details: cleanStr(details, 1000),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `audit_logs/${id}`);
+  }
+}

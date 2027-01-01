@@ -10,11 +10,11 @@ import { PredictiveBackHandler } from './components/PredictiveBackHandler';
 import { SmartLink } from './components/SmartLink';
 import { Skeleton } from './components/Skeleton';
 import { prefetchCoreRoutesIdle } from './lib/routePrefetch';
+import { resolveLegacyServiceRedirectUrl } from './data/serviceCategories';
 import { HomePage } from './pages/HomePage';
 
 const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 const ServicesPage = lazy(() => import('./pages/ServicesPage').then((m) => ({ default: m.ServicesPage })));
-const UnifiedServiceDetailPage = lazy(() => import('./pages/UnifiedServiceDetailPage').then((m) => ({ default: m.UnifiedServiceDetailPage })));
 const SchedulingPage = lazy(() => import('./pages/SchedulingPage').then((m) => ({ default: m.SchedulingPage })));
 const HowItWorksPage = lazy(() => import('./pages/HowItWorksPage').then((m) => ({ default: m.HowItWorksPage })));
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage').then((m) => ({ default: m.PortfolioPage })));
@@ -68,10 +68,9 @@ function NotFoundPage() {
   );
 }
 
-function EquipmentLegacyRedirect() {
+function LegacyServiceRedirect() {
   const { slug } = useParams();
-  const location = useLocation();
-  const target = slug ? `/servicos/${slug}${location.search}` : `/servicos${location.search}`;
+  const target = resolveLegacyServiceRedirectUrl(slug);
   return <Navigate to={target} replace />;
 }
 
@@ -106,9 +105,9 @@ export default function App() {
                     <Route path="/" element={<HomePage />} />
                     <Route path="/sobre-nos" element={<AboutPage />} />
                     <Route path="/servicos" element={<ServicesPage />} />
-                    <Route path="/servicos/:slug" element={<UnifiedServiceDetailPage />} />
+                    <Route path="/servicos/:slug" element={<LegacyServiceRedirect />} />
                     <Route path="/equipamentos" element={<EquipmentsIndexRedirect />} />
-                    <Route path="/equipamentos/:slug" element={<EquipmentLegacyRedirect />} />
+                    <Route path="/equipamentos/:slug" element={<LegacyServiceRedirect />} />
                     <Route path="/agendamento" element={<SchedulingPage />} />
                     <Route path="/como-funciona" element={<HowItWorksPage />} />
                     <Route path="/portfolio" element={<PortfolioPage />} />
