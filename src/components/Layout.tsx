@@ -22,15 +22,22 @@ import { SocialBrandIcon, SocialChannelLinks } from './SocialBrandIcons';
 export function Layout({ children }: { children: React.ReactNode }) {
   const { settings, services, mapsQuotaExceeded, isAdmin, trackEvent } = useAppContext();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [footerLogoFailed, setFooterLogoFailed] = useState(false);
+  const [footerFallbackFailed, setFooterFallbackFailed] = useState(false);
   const location = useLocation();
+
+  useEffect(() => {
+    setFooterLogoFailed(false);
+    setFooterFallbackFailed(false);
+  }, [settings.logoFooterUrl, settings.logoUrl]);
 
   const isMac =
     typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || '');
 
   useEffect(() => {
     setMobileMenuOpen(false);
-    const equipMatch = location.pathname.match(/^\/equipamentos\/([a-z0-9-]+)$/);
-    trackEvent('pageview', location.pathname, equipMatch?.[1]);
+    const slugMatch = location.pathname.match(/^\/(?:servicos|equipamentos)\/([a-z0-9-]+)$/);
+    trackEvent('pageview', location.pathname, slugMatch?.[1]);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [location.pathname, trackEvent]);
 
@@ -48,13 +55,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { label: 'Início', to: '/' },
     { label: 'Sobre Nós', to: '/sobre-nos' },
     { label: 'Serviços', to: '/servicos' },
-    { label: 'Equipamentos', to: '/equipamentos' },
     { label: 'Agendamento', to: '/agendamento' },
     { label: 'Como Funciona', to: '/como-funciona' },
     { label: 'Portfólio & Vídeos', to: '/portfolio' },
     { label: 'Resultados', to: '/resultados' },
-    { label: 'Blog Técnico', to: '/blog' },
+    { label: 'Blogue Técnico', to: '/blog' },
     { label: 'Contactos', to: '/contactos' },
+    { label: 'Perguntas Frequentes', to: '/faq' },
     { label: 'Google Maps', to: '/contactos?aba=mapa' },
     { label: 'Carreiras — Trabalhe Connosco', to: '/carreiras' },
     { label: 'Vagas & Estágios', to: '/carreiras/vagas' },
@@ -209,19 +216,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <footer className="bg-[#0B1F3A] text-slate-200 border-t border-[#123E68] mt-16 pb-safe">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-14 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
           <div>
-            {isSafeImageUrl(settings.logoFooterUrl) ? (
+            {!footerLogoFailed && isSafeImageUrl(settings.logoFooterUrl) ? (
               <img
                 src={settings.logoFooterUrl}
                 alt={AMA_TEC_INFO.brandName}
                 referrerPolicy="no-referrer"
+                onError={() => setFooterLogoFailed(true)}
                 className="h-10 w-auto max-w-[200px] object-contain mb-2"
               />
-            ) : isSafeImageUrl(settings.logoUrl) ? (
+            ) : !footerFallbackFailed && isSafeImageUrl(settings.logoUrl) ? (
               <div className="inline-flex bg-white/95 px-2.5 py-1.5 squircle-md mb-2">
                 <img
                   src={settings.logoUrl}
                   alt={AMA_TEC_INFO.brandName}
                   referrerPolicy="no-referrer"
+                  onError={() => setFooterFallbackFailed(true)}
                   className="h-8 w-auto max-w-[180px] object-contain"
                 />
               </div>
@@ -342,14 +351,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </footer>
 
       {/* Compact Floating Action Pair: WhatsApp + AI Assistant with safe-area insets */}
-      <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] right-[calc(1rem+env(safe-area-inset-right,0px))] z-40 flex items-center gap-2.5">
+      <div className="fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] right-[calc(0.75rem+env(safe-area-inset-right,0px))] sm:bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:right-[calc(1rem+env(safe-area-inset-right,0px))] z-40 flex items-center gap-2 sm:gap-2.5">
         <a
           href={whatsappHref}
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => trackEvent('whatsapp_click', location.pathname)}
           aria-label="Falar por WhatsApp com a Ama Tec"
-          className="inline-flex items-center gap-2 h-11 px-4 rounded-full bg-[#16A34A] text-white text-xs font-semibold shadow-lg hover:bg-[#15803D] transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-2 h-10 sm:h-11 px-3 sm:px-4 rounded-full bg-[#16A34A] text-white text-xs font-semibold shadow-lg hover:bg-[#15803D] transition-colors whitespace-nowrap"
         >
           <SocialBrandIcon platform="WhatsApp" tone="current" className="w-4 h-4 shrink-0" />
           <span className="hidden sm:inline">WhatsApp</span>

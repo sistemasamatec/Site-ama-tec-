@@ -53,12 +53,14 @@ export function SchedulingPage() {
   const [equipmentCategory, setEquipmentCategory] = useState(
     preselectedEquip?.categoryLabel || ''
   );
+  const [requestedService, setRequestedService] = useState(
+    preselectedService?.title || 'Diagnóstico técnico'
+  );
+  const [preferredContact, setPreferredContact] = useState<'WhatsApp' | 'Telefone' | 'Email'>('WhatsApp');
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
-  const [problemDescription, setProblemDescription] = useState(
-    preselectedService ? `Solicitação para: ${preselectedService.title}. ` : ''
-  );
+  const [problemDescription, setProblemDescription] = useState('');
   const [attachmentNames, setAttachmentNames] = useState<string[]>([]);
   const [attachmentUrls, setAttachmentUrls] = useState<string[]>([]);
   const [uploadingAttachments, setUploadingAttachments] = useState(false);
@@ -95,6 +97,12 @@ export function SchedulingPage() {
       setEquipmentCategory(preselectedEquip.categoryLabel);
     }
   }, [preselectedEquip]);
+
+  useEffect(() => {
+    if (preselectedService) {
+      setRequestedService(preselectedService.title);
+    }
+  }, [preselectedService]);
 
   const selectedEquipmentObj = useMemo(
     () => equipments.find((e) => e.slug === equipmentSlug),
@@ -227,7 +235,7 @@ export function SchedulingPage() {
           brand: brand.trim(),
           model: model.trim(),
           serialNumber: serialNumber.trim(),
-          problemDescription: problemDescription.trim(),
+          problemDescription: `[Serviço: ${requestedService}] ${problemDescription.trim()}`.slice(0, 2000),
           attachmentNames,
           attachmentUrls,
           serviceMode,
@@ -237,7 +245,7 @@ export function SchedulingPage() {
           address: address.trim(),
           preferredDate,
           preferredPeriod,
-          notes: notes.trim(),
+          notes: [`Contacto preferido: ${preferredContact}`, notes.trim()].filter(Boolean).join(' | ').slice(0, 1000),
           consentAccepted: true,
           honeypot,
           formLoadedAt,
@@ -385,6 +393,9 @@ export function SchedulingPage() {
           </h1>
           <p className="text-slate-300 mt-3 max-w-2xl leading-relaxed">
             Preencha os dados do cliente e do equipamento. O pedido é encaminhado directamente para o nosso ERP oficial Ama Tec 365 com código único de acompanhamento.
+          </p>
+          <p className="text-xs font-semibold text-white/90 mt-3">
+            Política comercial: <span className="text-[#F2B84B]">não cobramos deslocação</span> em Luanda · Orçamento apresentado antes da execução.
           </p>
         </div>
       </section>
@@ -565,6 +576,28 @@ export function SchedulingPage() {
                 />
               </div>
             </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Método de contacto preferido
+              </span>
+              <div className="grid grid-cols-3 gap-2 max-w-md">
+                {(['WhatsApp', 'Telefone', 'Email'] as const).map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setPreferredContact(method)}
+                    className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      preferredContact === method
+                        ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-[#123E68]'
+                    }`}
+                  >
+                    {method}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* 2. Equipamento e Avaria */}
@@ -574,6 +607,31 @@ export function SchedulingPage() {
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="requestedService" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Serviço pretendido *
+                </label>
+                <select
+                  id="requestedService"
+                  value={requestedService}
+                  onChange={(e) => setRequestedService(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-[#0B1F3A]"
+                >
+                  <option value="Diagnóstico técnico">Diagnóstico técnico</option>
+                  <option value="Reparação">Reparação</option>
+                  <option value="Manutenção preventiva">Manutenção preventiva</option>
+                  <option value="Manutenção correctiva">Manutenção correctiva</option>
+                  <option value="Instalação">Instalação</option>
+                  <optgroup label="Serviços especializados">
+                    {services.map((svc) => (
+                      <option key={svc.slug} value={svc.title}>
+                        {svc.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
+
               <div>
                 <label htmlFor="equipmentSlug" className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Equipamento (Catálogo) *
@@ -593,21 +651,21 @@ export function SchedulingPage() {
                   <option value="outro-equipamento">Outro equipamento não listado</option>
                 </select>
               </div>
+            </div>
 
-              <div>
-                <label htmlFor="equipmentCategory" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Categoria do equipamento
-                </label>
-                <input
-                  id="equipmentCategory"
-                  type="text"
-                  maxLength={100}
-                  value={equipmentCategory}
-                  onChange={(e) => setEquipmentCategory(e.target.value)}
-                  placeholder="Ex: Equipamentos Domésticos"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-[#0B1F3A]"
-                />
-              </div>
+            <div>
+              <label htmlFor="equipmentCategory" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Categoria do equipamento
+              </label>
+              <input
+                id="equipmentCategory"
+                type="text"
+                maxLength={100}
+                value={equipmentCategory}
+                onChange={(e) => setEquipmentCategory(e.target.value)}
+                placeholder="Ex: Assistência doméstica / comercial / industrial"
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-[#0B1F3A]"
+              />
             </div>
 
             {equipmentSlug === 'outro-equipamento' && (

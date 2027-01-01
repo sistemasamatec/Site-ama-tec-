@@ -86,12 +86,19 @@ export const LUANDA_MUNICIPALITIES = [
 
 export const BLOG_CATEGORIES = [
   'Dicas de manutenção',
+  'Problemas e soluções',
+  'Equipamentos domésticos',
+  'Equipamentos comerciais',
+  'Equipamentos industriais',
+  'Electricidade e instalações',
+  'Guias de utilização',
+  'Manutenção preventiva',
+  'Notícias e novidades tecnológicas',
   'Cuidados com electrodomésticos',
   'Problemas frequentes',
-  'Tecnologia',
-  'Informática',
-  'Equipamentos industriais',
   'Segurança eléctrica',
+  'Informática',
+  'Tecnologia',
   'Inovação',
   'Novidades Ama Tec',
 ] as const;

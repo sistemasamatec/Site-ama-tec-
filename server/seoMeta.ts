@@ -1,7 +1,35 @@
 import { EQUIPMENT_CATALOG } from '../src/data/catalog.ts';
 import { SERVICES_CATALOG } from '../src/data/services.ts';
+import { DEFAULT_BLOG_POSTS } from '../src/data/defaultContent.ts';
+import { buildFaqPageJsonLd } from '../src/data/faq.ts';
 import { buildJobPostingJsonLd, isJobPubliclyActive } from '../src/data/careers.ts';
 import type { JobPostingRecord } from '../src/types/erp.ts';
+
+const LOCAL_BUSINESS_JSON_LD: Record<string, unknown> = {
+  '@context': 'https://schema.org',
+  '@type': ['LocalBusiness', 'ProfessionalService'],
+  name: 'AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU)',
+  alternateName: 'Ama Tec',
+  url: 'https://amatec.ao',
+  telephone: '+244930372597',
+  email: 'geral@amatec.ao',
+  taxID: '5001399837',
+  areaServed: [
+    { '@type': 'City', name: 'Luanda' },
+    { '@type': 'Country', name: 'Angola' },
+  ],
+  geo: {
+    '@type': 'GeoCoordinates',
+    latitude: -8.8758,
+    longitude: 13.2682,
+  },
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'Golf 2, Rua dos Príncipes',
+    addressLocality: 'Luanda',
+    addressCountry: 'AO',
+  },
+};
 
 export interface PageMeta {
   title: string;
@@ -9,6 +37,7 @@ export interface PageMeta {
   path: string;
   status: 200 | 404 | 410;
   noindex?: boolean;
+  ogType?: 'website' | 'article';
   ogImage?: string;
   jsonLd?: Record<string, unknown>;
 }
@@ -26,8 +55,9 @@ const STATIC: Record<string, { title: string; description: string }> = {
   '/como-funciona': { title: 'Como Funciona | Ama Tec', description: 'Veja como funciona o atendimento da Ama Tec: pedido, diagnóstico, orçamento e reparação.' },
   '/portfolio': { title: 'Portfólio e Galeria | Ama Tec', description: 'Trabalhos e equipamentos reparados pela equipa Ama Tec.' },
   '/resultados': { title: 'Resultados | Ama Tec', description: 'Resultados e indicadores da Ama Tec.' },
-  '/blog': { title: 'Blog | Ama Tec', description: 'Dicas de manutenção e novidades da Ama Tec.' },
-  '/contactos': { title: 'Contactos | Ama Tec', description: 'Contacte a Ama Tec em Luanda por telefone, WhatsApp ou email.' },
+  '/blog': { title: 'Blogue e Conteúdos Técnicos | Ama Tec', description: 'Guias de manutenção, segurança eléctrica e dicas técnicas para equipamentos em Luanda.' },
+  '/faq': { title: 'Perguntas Frequentes (FAQ) | Ama Tec Luanda', description: 'Dúvidas sobre deslocação gratuita, diagnóstico, orçamento prévio, equipamentos reparados e acompanhamento no Ama Tec 365.' },
+  '/contactos': { title: 'Contactos | Ama Tec', description: 'Contacte a Ama Tec em Luanda por telefone, WhatsApp ou email. Não cobramos deslocação.' },
   '/politica-de-privacidade': { title: 'Política de Privacidade | Ama Tec', description: 'Como a Ama Tec trata os seus dados pessoais.' },
   '/cookies': { title: 'Política de Cookies | Ama Tec', description: 'Como o site da Ama Tec utiliza armazenamento local e cookies.' },
   '/portal-cliente': { title: 'Acompanhar Assistência | Ama Tec', description: 'Acompanhe o estado do seu pedido de assistência técnica no Portal do Cliente da Ama Tec.' },
@@ -71,12 +101,26 @@ export function resolvePageMeta(
 ): PageMeta {
   const p = (rawPath.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/').toLowerCase();
 
+  if (p === '/equipamentos') {
+    return {
+      ...STATIC['/servicos'],
+      path: '/servicos',
+      status: 200,
+    };
+  }
   if (STATIC[p]) {
+    const pageJsonLd =
+      p === '/' || p === '/contactos'
+        ? LOCAL_BUSINESS_JSON_LD
+        : p === '/faq'
+          ? buildFaqPageJsonLd()
+          : undefined;
     return {
       ...STATIC[p],
       path: p,
       status: 200,
       noindex: NO_INDEX_PREFIXES.some((x) => p === x || p.startsWith(`${x}/`)),
+      ...(pageJsonLd ? { jsonLd: pageJsonLd } : {}),
     };
   }
 
@@ -99,11 +143,30 @@ export function resolvePageMeta(
         },
       };
     }
+    const e = EQUIPMENT_CATALOG.find((x) => x.slug === svc[1]);
+    if (e) {
+      return {
+        title: e.seoTitle,
+        description: e.seoDescription,
+        path: p,
+        status: 200,
+        jsonLd: {
+          '@context': 'https://schema.org',
+          '@type': 'Service',
+          name: e.name,
+          description: e.seoDescription,
+          areaServed: { '@type': 'City', name: 'Luanda' },
+          provider: { '@type': 'LocalBusiness', name: 'Ama Tec' },
+        },
+      };
+    }
   }
   const eq = p.match(/^\/equipamentos\/([a-z0-9-]+)$/);
   if (eq) {
     const e = EQUIPMENT_CATALOG.find((x) => x.slug === eq[1]);
-    if (e) return { title: e.seoTitle, description: e.seoDescription, path: p, status: 200 };
+    if (e) return { title: e.seoTitle, description: e.seoDescription, path: `/servicos/${e.slug}`, status: 200 };
+    const s = SERVICES_CATALOG.find((x) => x.slug === eq[1]);
+    if (s) return { title: s.seoTitle, description: s.seoDescription, path: `/servicos/${s.slug}`, status: 200 };
   }
 
   const jobMatch = p.match(/^\/carreiras\/vaga\/([a-z0-9_-]{3,128})$/);
@@ -149,8 +212,32 @@ export function resolvePageMeta(
   }
 
   if (p === '/galeria') return { ...STATIC['/portfolio'], path: '/portfolio', status: 200 };
-  if (/^\/blog\/[a-z0-9_-]{3,128}$/.test(p)) {
-    return { title: 'Blog | Ama Tec', description: STATIC['/blog'].description, path: p, status: 200 };
+  const blogMatch = p.match(/^\/blog\/([a-z0-9_-]{3,128})$/);
+  if (blogMatch) {
+    const defaultPost = DEFAULT_BLOG_POSTS.find((post) => post.slug === blogMatch[1]);
+    if (defaultPost) {
+      return {
+        title: `${defaultPost.title} | Blog Ama Tec`,
+        description: defaultPost.excerpt,
+        path: p,
+        status: 200,
+        ogType: 'article',
+        ogImage: defaultPost.imageUrl,
+        jsonLd: {
+          '@context': 'https://schema.org',
+          '@type': 'Article',
+          headline: defaultPost.title,
+          description: defaultPost.excerpt,
+          articleSection: defaultPost.category,
+          inLanguage: 'pt-AO',
+          datePublished: defaultPost.createdAt,
+          dateModified: defaultPost.updatedAt || defaultPost.createdAt,
+          author: { '@type': 'Organization', name: defaultPost.authorName },
+          publisher: { '@type': 'Organization', name: 'Ama Tec', url: 'https://amatec.ao' },
+        },
+      };
+    }
+    return { title: 'Blogue Técnico | Ama Tec', description: STATIC['/blog'].description, path: p, status: 200, ogType: 'article' };
   }
   if (NO_INDEX_PREFIXES.some((x) => p === x || p.startsWith(`${x}/`))) {
     return {
@@ -193,6 +280,9 @@ export function injectPageMeta(html: string, meta: PageMeta, baseUrl: string): s
   out = out.replace(/(<meta\s+property="og:title"\s+content=")[^"]*(")/, `$1${esc(meta.title)}$2`);
   out = out.replace(/(<meta\s+property="og:description"\s+content=")[^"]*(")/, `$1${esc(meta.description)}$2`);
   out = out.replace(/(<meta\s+property="og:url"\s+content=")[^"]*(")/, `$1${esc(url)}$2`);
+  if (meta.ogType) {
+    out = out.replace(/(<meta\s+property="og:type"\s+content=")[^"]*(")/, `$1${esc(meta.ogType)}$2`);
+  }
   const extra = [
     `<link rel="canonical" href="${esc(url)}" />`,
     `<meta property="og:image" content="${esc(image)}" />`,

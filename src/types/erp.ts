@@ -43,12 +43,19 @@ export interface PortfolioItemRecord {
 
 export type BlogCategory =
   | 'Dicas de manutenção'
+  | 'Problemas e soluções'
+  | 'Equipamentos domésticos'
+  | 'Equipamentos comerciais'
+  | 'Equipamentos industriais'
+  | 'Electricidade e instalações'
+  | 'Guias de utilização'
+  | 'Manutenção preventiva'
+  | 'Notícias e novidades tecnológicas'
   | 'Cuidados com electrodomésticos'
   | 'Problemas frequentes'
-  | 'Tecnologia'
-  | 'Informática'
-  | 'Equipamentos industriais'
   | 'Segurança eléctrica'
+  | 'Informática'
+  | 'Tecnologia'
   | 'Inovação'
   | 'Novidades Ama Tec';
 
@@ -267,6 +274,13 @@ export interface ServerMetricsSnapshot {
   topEquipments: Record<string, number>;
   recentSources: Record<string, number>;
   pendingIntakeCount: number;
+}
+
+export interface PublicMetricsSnapshot {
+  totalPageViews: number;
+  uniqueVisitors: number;
+  whatsappClicks: number;
+  bookingSubmits: number;
 }
 
 export type CareerOpportunityType =

@@ -164,7 +164,7 @@ export function ContactPage() {
           </p>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Contactos e localização</h1>
           <p className="text-slate-300 mt-3 max-w-2xl leading-relaxed">
-            Fale com a nossa equipa por WhatsApp, telefone, email ou localize a oficina da Ama Tec directamente pelo Google Maps.
+            Fale com a nossa equipa por WhatsApp, telefone, email ou localize a oficina da Ama Tec directamente pelo Google Maps. Não cobramos deslocação em Luanda.
           </p>
         </div>
       </section>

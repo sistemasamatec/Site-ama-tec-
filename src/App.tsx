@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route, useLocation, useParams } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { AppProvider } from './context/AppContext';
 import { ToastProvider } from './context/ToastContext';
@@ -14,15 +14,14 @@ import { HomePage } from './pages/HomePage';
 
 const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 const ServicesPage = lazy(() => import('./pages/ServicesPage').then((m) => ({ default: m.ServicesPage })));
-const ServiceDetailPage = lazy(() => import('./pages/ServiceDetailPage').then((m) => ({ default: m.ServiceDetailPage })));
-const EquipmentCatalogPage = lazy(() => import('./pages/EquipmentCatalogPage').then((m) => ({ default: m.EquipmentCatalogPage })));
-const EquipmentDetailPage = lazy(() => import('./pages/EquipmentDetailPage').then((m) => ({ default: m.EquipmentDetailPage })));
+const UnifiedServiceDetailPage = lazy(() => import('./pages/UnifiedServiceDetailPage').then((m) => ({ default: m.UnifiedServiceDetailPage })));
 const SchedulingPage = lazy(() => import('./pages/SchedulingPage').then((m) => ({ default: m.SchedulingPage })));
 const HowItWorksPage = lazy(() => import('./pages/HowItWorksPage').then((m) => ({ default: m.HowItWorksPage })));
 const PortfolioPage = lazy(() => import('./pages/PortfolioPage').then((m) => ({ default: m.PortfolioPage })));
 const ResultsPage = lazy(() => import('./pages/ResultsPage').then((m) => ({ default: m.ResultsPage })));
 const BlogPage = lazy(() => import('./pages/BlogPage').then((m) => ({ default: m.BlogPage })));
 const ContactPage = lazy(() => import('./pages/ContactPage').then((m) => ({ default: m.ContactPage })));
+const FaqPage = lazy(() => import('./pages/FaqPage').then((m) => ({ default: m.FaqPage })));
 const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage })));
 const CookiesPage = lazy(() => import('./pages/CookiesPage').then((m) => ({ default: m.CookiesPage })));
 const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage').then((m) => ({ default: m.ClientPortalPage })));
@@ -69,6 +68,25 @@ function NotFoundPage() {
   );
 }
 
+function EquipmentLegacyRedirect() {
+  const { slug } = useParams();
+  const location = useLocation();
+  const target = slug ? `/servicos/${slug}${location.search}` : `/servicos${location.search}`;
+  return <Navigate to={target} replace />;
+}
+
+function EquipmentsIndexRedirect() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const cat = params.get('categoria');
+  if (cat) {
+    params.delete('categoria');
+    params.set('area', cat);
+  }
+  const qs = params.toString();
+  return <Navigate to={qs ? `/servicos?${qs}` : '/servicos'} replace />;
+}
+
 export default function App() {
   useEffect(() => {
     prefetchCoreRoutesIdle();
@@ -88,9 +106,9 @@ export default function App() {
                     <Route path="/" element={<HomePage />} />
                     <Route path="/sobre-nos" element={<AboutPage />} />
                     <Route path="/servicos" element={<ServicesPage />} />
-                    <Route path="/servicos/:slug" element={<ServiceDetailPage />} />
-                    <Route path="/equipamentos" element={<EquipmentCatalogPage />} />
-                    <Route path="/equipamentos/:slug" element={<EquipmentDetailPage />} />
+                    <Route path="/servicos/:slug" element={<UnifiedServiceDetailPage />} />
+                    <Route path="/equipamentos" element={<EquipmentsIndexRedirect />} />
+                    <Route path="/equipamentos/:slug" element={<EquipmentLegacyRedirect />} />
                     <Route path="/agendamento" element={<SchedulingPage />} />
                     <Route path="/como-funciona" element={<HowItWorksPage />} />
                     <Route path="/portfolio" element={<PortfolioPage />} />
@@ -99,6 +117,7 @@ export default function App() {
                     <Route path="/blog" element={<BlogPage />} />
                     <Route path="/blog/:slug" element={<BlogPage />} />
                     <Route path="/contactos" element={<ContactPage />} />
+                    <Route path="/faq" element={<FaqPage />} />
                     <Route path="/politica-de-privacidade" element={<PrivacyPolicyPage />} />
                     <Route path="/cookies" element={<CookiesPage />} />
                     <Route path="/portal-cliente" element={<ClientPortalPage />} />

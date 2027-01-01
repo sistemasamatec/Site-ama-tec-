@@ -7,7 +7,7 @@ export function HowItWorksPage() {
     {
       num: '01',
       title: 'Cliente solicita assistência',
-      detail: 'Através do formulário online em /agendamento, pelo Assistente IA ou pelos canais directos da Ama Tec.',
+      detail: 'Através do formulário de agendamento online, pelo WhatsApp ou pelos contactos telefónicos directos da Ama Tec.',
     },
     {
       num: '02',
@@ -79,16 +79,24 @@ export function HowItWorksPage() {
           <div>
             <h2 className="text-xl font-bold text-[#0B1F3A]">Pronto para iniciar o seu pedido?</h2>
             <p className="text-sm text-slate-600 mt-1">
-              Escolha o equipamento e agende a avaliação técnica em poucos minutos.
+              Não cobramos deslocação em Luanda. Escolha o equipamento e agende a avaliação técnica.
             </p>
           </div>
-          <Link
-            to="/agendamento"
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68] whitespace-nowrap"
-          >
-            Agendar assistência
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+          <div className="flex flex-wrap gap-3 shrink-0">
+            <Link
+              to="/faq"
+              className="px-4 py-3 rounded-lg border border-slate-300 text-[#0B1F3A] text-sm font-semibold hover:bg-slate-50 whitespace-nowrap"
+            >
+              Perguntas frequentes
+            </Link>
+            <Link
+              to="/agendamento"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#123E68] whitespace-nowrap"
+            >
+              Solicitar assistência
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
       </section>
     </>

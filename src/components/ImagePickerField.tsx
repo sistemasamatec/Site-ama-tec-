@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Upload, Loader2, FolderOpen, CheckCircle2 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 import { isSafeImageUrl, uploadAdminImageFile } from '../lib/mediaHelpers';
@@ -33,6 +33,11 @@ export function ImagePickerField({
   const [showGallery, setShowGallery] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [uploadedMsg, setUploadedMsg] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
+
+  useEffect(() => {
+    setPreviewFailed(false);
+  }, [value]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -66,15 +71,16 @@ export function ImagePickerField({
       <label className="block text-xs font-semibold text-slate-700">{label}</label>
       <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
         <div className="w-16 h-12 rounded-lg border border-slate-200 bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
-          {isSafeImageUrl(value) ? (
+          {isSafeImageUrl(value) && !previewFailed ? (
             <img
               src={value}
               alt={label}
               referrerPolicy="no-referrer"
+              onError={() => setPreviewFailed(true)}
               className="w-full h-full object-cover"
             />
           ) : (
-            <ImageIcon className="w-4 h-4 text-slate-400" />
+            <ImageIcon className={`w-4 h-4 ${previewFailed ? 'text-amber-600' : 'text-slate-400'}`} />
           )}
         </div>
 
@@ -84,6 +90,7 @@ export function ImagePickerField({
           onChange={(e) => {
             setErrorMsg(null);
             setUploadedMsg(null);
+            setPreviewFailed(false);
             onChange(e.target.value);
           }}
           placeholder={placeholder}
@@ -133,6 +140,11 @@ export function ImagePickerField({
         </div>
       </div>
 
+      {previewFailed && value.trim() && !uploadedMsg && (
+        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 font-medium">
+          Ficheiro indisponível neste servidor ({value.startsWith('/uploads/') ? 'envio anterior em armazenamento temporário' : 'verifique a ligação'}). Carregue novamente a imagem ou escolha uma opção da Galeria.
+        </p>
+      )}
       {errorMsg && (
         <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5 font-medium">
           {errorMsg}
@@ -157,6 +169,7 @@ export function ImagePickerField({
                 type="button"
                 onClick={() => {
                   setErrorMsg(null);
+                  setPreviewFailed(false);
                   setUploadedMsg('Imagem seleccionada da biblioteca. Clique em Guardar para aplicar no site.');
                   onChange(opt.url);
                   setShowGallery(false);

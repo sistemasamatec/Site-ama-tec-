@@ -2,12 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  Wrench,
-  ShieldCheck,
-  Cpu,
-  Factory,
-  Monitor,
-  Settings,
   Phone,
   Mail,
   MapPin,
@@ -16,6 +10,7 @@ import {
 } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { LocationMap } from '../components/LocationMap';
+import { LiveMetricsSection } from '../components/LiveMetricsSection';
 import { PortfolioCardsSkeleton, SkeletonImage } from '../components/Skeleton';
 import { SocialBrandIcon } from '../components/SocialBrandIcons';
 import { EQUIPMENT_CATEGORIES } from '../data/catalog';
@@ -33,6 +28,9 @@ export function HomePage() {
   const [portfolioShowcase, setPortfolioShowcase] = useState<PortfolioItemRecord[]>(() => {
     return readSwrCache<PortfolioItemRecord[]>(HOME_PORTFOLIO_SWR_KEY) || DEFAULT_PORTFOLIO_ITEMS;
   });
+  const [portfolioTotalCount, setPortfolioTotalCount] = useState<number>(() => {
+    return (readSwrCache<PortfolioItemRecord[]>(HOME_PORTFOLIO_SWR_KEY) || DEFAULT_PORTFOLIO_ITEMS).length;
+  });
   const [portfolioLoaded, setPortfolioLoaded] = useState(() =>
     Boolean(readSwrCache<PortfolioItemRecord[]>(HOME_PORTFOLIO_SWR_KEY))
   );
@@ -40,6 +38,7 @@ export function HomePage() {
   useEffect(() => {
     const fallbackTimer = window.setTimeout(() => setPortfolioLoaded(true), 1200);
     const unsub = subscribePublicPortfolio((remote) => {
+      setPortfolioTotalCount(remote.length);
       if (remote.length > 0) {
         const sliced = remote.slice(0, 3);
         setPortfolioShowcase(sliced);
@@ -53,68 +52,26 @@ export function HomePage() {
     };
   }, []);
 
-  const mainServices = [
-    {
-      num: '01',
-      title: 'Reparação',
-      desc: 'Avaliação técnica e reparação de electrodomésticos, aparelhos comerciais e sistemas electrónicos.',
-      to: '/servicos/reparacao-electrodomesticos',
-      icon: Wrench,
-    },
-    {
-      num: '02',
-      title: 'Manutenção',
-      desc: 'Planos preventivos e intervenções correctivas para reduzir paragens operacionais.',
-      to: '/servicos/manutencao-preventiva',
-      icon: Settings,
-    },
-    {
-      num: '03',
-      title: 'Instalação',
-      desc: 'Montagem técnica, ligação eléctrica protegida e testes funcionais iniciais.',
-      to: '/servicos/instalacao-equipamentos',
-      icon: ShieldCheck,
-    },
-    {
-      num: '04',
-      title: 'Electrónica',
-      desc: 'Diagnóstico ao nível de componente em placas inverter, fontes e módulos de controlo.',
-      to: '/servicos/assistencia-eletronica',
-      icon: Cpu,
-    },
-    {
-      num: '05',
-      title: 'Equipamentos industriais',
-      desc: 'Suporte especializado para cozinhas profissionais, lavandarias industriais e quadros de comando.',
-      to: '/servicos/assistencia-industrial',
-      icon: Factory,
-    },
-    {
-      num: '06',
-      title: 'Informática e soluções comerciais',
-      desc: 'Assistência para computadores, terminais POS, impressoras térmicas e balanças comerciais.',
-      to: '/servicos/informatica-comercial',
-      icon: Monitor,
-    },
-  ];
-
-  const featuredEquipments = equipments.filter((e) =>
-    [
-      'maquinas-lavar-roupa',
-      'televisores',
-      'placas-inducao',
-      'fornos-industriais',
-      'maquinas-lavar-industrial',
-      'placas-eletronicas',
-      'equipamentos-pos',
-      'balancas',
-    ].includes(e.slug)
+  const serviceSlugSet = new Set(services.map((s) => s.slug));
+  const featuredEquipments = equipments.filter(
+    (e) =>
+      !serviceSlugSet.has(e.slug) &&
+      [
+        'maquinas-lavar-roupa',
+        'televisores',
+        'placas-inducao',
+        'fornos-industriais',
+        'maquinas-lavar-industrial',
+        'placas-eletronicas',
+        'equipamentos-pos',
+        'balancas',
+      ].includes(e.slug)
   );
 
   const differentials = [
     {
-      title: 'Atendimento domiciliar e presencial',
-      text: 'Equipamentos de grande porte avaliados no local ou recepcionados na oficina do Golf 2.',
+      title: 'Não cobramos deslocação',
+      text: 'Atendimento em Luanda sem taxa de deslocação, com avaliação no local ou na oficina do Golf 2.',
     },
     {
       title: 'Diagnóstico técnico',
@@ -163,17 +120,24 @@ export function HomePage() {
 
       {/* Secção 1 — Hero principal */}
       <section className="relative overflow-hidden bg-[#0B1F3A] text-white">
-        <img
-          src={
-            isSafeImageUrl(settings.heroImageUrl)
-              ? settings.heroImageUrl
-              : DEFAULT_SITE_SETTINGS.heroImageUrl
-          }
-          alt=""
+        <div
           aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-45"
-        />
+          className="pointer-events-none absolute inset-0 overflow-hidden opacity-45"
+        >
+          <SkeletonImage
+            src={
+              isSafeImageUrl(settings.heroImageUrl)
+                ? settings.heroImageUrl
+                : DEFAULT_SITE_SETTINGS.heroImageUrl
+            }
+            fallbackSrc={DEFAULT_SITE_SETTINGS.heroImageUrl}
+            fallbackTitle="Ama Tec"
+            alt=""
+            referrerPolicy="no-referrer"
+            wrapperClassName="w-full h-full"
+            className="w-full h-full object-cover object-center"
+          />
+        </div>
         <div
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-br from-[#0B1F3A]/92 via-[#0B1F3A]/82 to-[#123E68]/78"
@@ -198,34 +162,43 @@ export function HomePage() {
                 Solicitar assistência
                 <ArrowRight className="w-4 h-4" />
               </Link>
-              <Link
-                to="/agendamento"
-                className="inline-flex items-center px-5 py-3 rounded-lg bg-[#123E68] text-white text-sm font-semibold border border-white/15 hover:bg-[#184c7e] transition-colors whitespace-nowrap"
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackEvent('whatsapp_click', '/')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#123E68] text-white text-sm font-semibold border border-white/15 hover:bg-[#184c7e] transition-colors whitespace-nowrap"
               >
-                Agendar serviço
-              </Link>
+                Falar com um técnico
+              </a>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+              <span>Não cobramos deslocação em Luanda · Orçamento antes da execução</span>
               <Link
                 to="/servicos"
-                className="inline-flex items-center px-4 py-3 text-sm font-medium text-slate-200 hover:text-white underline underline-offset-4 whitespace-nowrap"
+                className="font-semibold text-[#F2B84B] hover:underline underline-offset-4 whitespace-nowrap"
               >
-                Conhecer os nossos serviços
+                Consultar os nossos serviços →
               </Link>
             </div>
           </div>
 
           <div className="lg:col-span-6">
             <div className="h-full min-h-[280px] lg:min-h-[400px] rounded-2xl overflow-hidden border border-white/10 bg-[#123E68] relative">
-              <img
+              <SkeletonImage
                 src={
                   isSafeImageUrl(settings.heroImageUrl)
                     ? settings.heroImageUrl
                     : DEFAULT_SITE_SETTINGS.heroImageUrl
                 }
+                fallbackSrc={DEFAULT_SITE_SETTINGS.heroImageUrl}
+                fallbackTitle="Laboratório Técnico Ama Tec"
                 alt="Laboratório técnico de diagnóstico e reparação electrónica da Ama Tec em Luanda"
                 referrerPolicy="no-referrer"
+                wrapperClassName="w-full h-full min-h-[280px] lg:min-h-[400px]"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0B1F3A]/80 via-transparent to-transparent flex items-end p-6">
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0B1F3A]/80 via-transparent to-transparent flex items-end p-6 pointer-events-none">
                 <div className="text-xs text-slate-200 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-semibold text-white">Oficina & Atendimento ao Domicílio</span>
                   <span aria-hidden="true">·</span>
@@ -236,6 +209,13 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Secção 1.5 — Estatísticas e métricas em tempo real */}
+      <LiveMetricsSection
+        portfolioCount={portfolioTotalCount}
+        whatsappHref={whatsappHref}
+        onWhatsappClick={() => trackEvent('whatsapp_click', '/')}
+      />
 
       {/* Secção 2 — Apresentação da empresa */}
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-16">
@@ -263,153 +243,157 @@ export function HomePage() {
           </div>
           <div className="lg:col-span-5">
             <div className="rounded-xl overflow-hidden border border-slate-200 aspect-[16/10] bg-slate-100">
-              <img
+              <SkeletonImage
                 src={
                   isSafeImageUrl(settings.aboutImageUrl)
                     ? settings.aboutImageUrl
                     : DEFAULT_SITE_SETTINGS.aboutImageUrl
                 }
+                fallbackSrc={DEFAULT_SITE_SETTINGS.aboutImageUrl}
+                fallbackTitle="Oficina Técnica Ama Tec"
                 alt="Centro técnico especializado Ama Tec em Luanda"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
+                wrapperClassName="w-full h-full"
               />
             </div>
           </div>
         </div>
       </section>
 
-      {/* Secção 3 — Serviços principais */}
-      <section className="max-w-[1200px] mx-auto px-4 sm:px-6 pb-16">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-          <div>
-            <p className="text-xs font-semibold text-[#123E68]">Capacidades técnicas</p>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0B1F3A] tracking-tight mt-1">
-              Serviços principais
-            </h2>
-          </div>
-          <Link
-            to="/servicos"
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#123E68] hover:text-[#0B1F3A]"
-          >
-            Ver todos os {services.length} serviços
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {mainServices.map((srv) => {
-            const Icon = srv.icon;
-            return (
-              <Link
-                key={srv.to}
-                to={srv.to}
-                className="group bg-white border border-slate-200 rounded-2xl p-6 hover:border-[#123E68] transition-colors flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <span className="text-xs font-mono font-semibold text-slate-500 tabular-nums">
-                      {srv.num}.
-                    </span>
-                    <Icon className="w-5 h-5 text-[#123E68] group-hover:text-[#0B1F3A]" />
-                  </div>
-                  <h3 className="text-lg font-bold text-[#0B1F3A] group-hover:text-[#123E68]">
-                    {srv.title}
-                  </h3>
-                  <p className="text-sm text-slate-600 mt-2 leading-relaxed">{srv.desc}</p>
-                </div>
-                <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-[#123E68]">
-                  <span>Abrir página do serviço</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-
-        <div className="mt-8 bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-[#0B1F3A]">
-              Todas as {services.length} páginas individuais de serviço
-            </h3>
-            <Link to="/servicos" className="text-xs font-semibold text-[#123E68] hover:underline">
-              Abrir diretório de serviços →
-            </Link>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-            {services.map((service) => (
-              <Link
-                key={service.slug}
-                to={`/servicos/${service.slug}`}
-                className="p-3 rounded-xl border border-slate-200 bg-[#F5F8FB] hover:bg-white hover:border-[#123E68] transition-colors flex items-center justify-between gap-2"
-              >
-                <span className="text-xs font-semibold text-[#0B1F3A] leading-snug">
-                  {service.number}. {service.title}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#123E68] shrink-0" />
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Secção 4 — Equipamentos reparados */}
-      <section className="bg-white border-y border-slate-200 py-16">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+      {/* Secção 3 — Serviços unificados (áreas principais + especialidades por equipamento) */}
+      <section className="max-w-[1200px] mx-auto px-4 sm:px-6 pb-16 space-y-12">
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold text-[#123E68]">Catálogo estruturado</p>
+              <p className="text-xs font-semibold text-[#123E68]">Capacidades técnicas</p>
               <h2 className="text-2xl sm:text-3xl font-bold text-[#0B1F3A] tracking-tight mt-1">
-                Equipamentos avaliados e reparados
+                Serviços de assistência técnica
               </h2>
               <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-                Mais de 33 páginas dedicadas por categoria. A viabilidade de reparação depende sempre da avaliação técnica prévia do equipamento.
+                Reparação, manutenção, instalação e especialidades por equipamento reunidas numa única secção de serviços.
               </p>
             </div>
             <Link
-              to="/equipamentos"
+              to="/servicos"
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#123E68] hover:text-[#0B1F3A] whitespace-nowrap"
             >
-              Explorar catálogo completo
+              Explorar todos os serviços
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-            {EQUIPMENT_CATEGORIES.map((cat) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+            {services.map((service) => (
               <Link
-                key={cat.id}
-                to={`/equipamentos?categoria=${cat.id}`}
-                className="group rounded-2xl overflow-hidden border border-slate-200 bg-[#F5F8FB] hover:border-[#123E68] transition-colors flex flex-col"
+                key={service.slug}
+                to={`/servicos/${service.slug}`}
+                className="group bg-white border border-slate-200 rounded-2xl p-5 hover:border-[#123E68] transition-colors flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-1.5">
+                  <span className="text-xs font-mono font-semibold text-[#123E68] tabular-nums">
+                    {service.number}.
+                  </span>
+                  <h3 className="text-sm font-bold text-[#0B1F3A] group-hover:text-[#123E68] leading-snug">
+                    {service.title}
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
+                    {service.intro}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#123E68]">
+                  Abrir <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <div className="pt-10 border-t border-slate-200 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <h3 className="text-lg font-bold text-[#0B1F3A]">
+              Serviços por tipo de equipamento
+            </h3>
+            <Link
+              to="/servicos?area=domestica"
+              className="text-xs font-semibold text-[#123E68] hover:underline whitespace-nowrap"
+            >
+              Ver por categoria →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {([
+              {
+                area: 'domestica',
+                code: 'A',
+                label: 'Assistência doméstica',
+                summary: 'Televisores, máquinas de lavar e secar, fornos, fogões, placas de indução, micro-ondas, máquinas de café e aspiradores.',
+                image: resolveCategoryImage('domesticos', EQUIPMENT_CATEGORIES[0].imageUrl, settings),
+                fallback: getCategoryFallbackImage('domesticos'),
+              },
+              {
+                area: 'comercial',
+                code: 'B',
+                label: 'Assistência comercial',
+                summary: 'Restauração, computadores, impressoras térmicas, balanças electrónicas, terminais POS e placas electrónicas.',
+                image: resolveCategoryImage('eletronica-informatica', EQUIPMENT_CATEGORIES[2].imageUrl, settings),
+                fallback: getCategoryFallbackImage('eletronica-informatica'),
+              },
+              {
+                area: 'industrial',
+                code: 'C',
+                label: 'Assistência industrial',
+                summary: 'Lavandaria industrial, sistemas de comando e controlo, manutenção preventiva e correctiva.',
+                image: resolveCategoryImage('comerciais-industriais', EQUIPMENT_CATEGORIES[1].imageUrl, settings),
+                fallback: getCategoryFallbackImage('comerciais-industriais'),
+              },
+              {
+                area: 'instalacoes',
+                code: 'D',
+                label: 'Instalações',
+                summary: 'Instalações eléctricas, montagem e configuração de equipamentos, substituição de componentes e testes.',
+                image: DEFAULT_SITE_SETTINGS.aboutImageUrl,
+                fallback: DEFAULT_SITE_SETTINGS.aboutImageUrl,
+              },
+            ] as const).map((pillar) => (
+              <Link
+                key={pillar.area}
+                to={`/servicos?area=${pillar.area}`}
+                className="group rounded-2xl overflow-hidden border border-slate-200 bg-white hover:border-[#123E68] transition-colors flex flex-col"
               >
                 <SkeletonImage
                   wrapperClassName="aspect-[4/3] bg-[#0B1F3A]"
-                  src={resolveCategoryImage(cat.id, cat.imageUrl, settings)}
-                  fallbackSrc={getCategoryFallbackImage(cat.id)}
-                  fallbackTitle={cat.label}
+                  src={pillar.image}
+                  fallbackSrc={pillar.fallback}
+                  fallbackTitle={pillar.label}
                   smartFit
-                  alt={cat.label}
+                  alt={pillar.label}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                 />
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
-                    <h3 className="text-lg font-bold text-[#0B1F3A]">{cat.label}</h3>
-                    <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">{cat.summary}</p>
+                    <p className="text-[11px] font-mono font-semibold text-[#123E68]">
+                      Categoria {pillar.code}
+                    </p>
+                    <h4 className="text-base font-bold text-[#0B1F3A] mt-0.5">{pillar.label}</h4>
+                    <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">{pillar.summary}</p>
                   </div>
                   <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#123E68]">
-                    Ver equipamentos da categoria <ArrowRight className="w-3.5 h-3.5" />
+                    Ver categoria <ArrowRight className="w-3.5 h-3.5" />
                   </span>
                 </div>
               </Link>
             ))}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
             {featuredEquipments.map((eq) => (
               <Link
                 key={eq.slug}
-                to={`/equipamentos/${eq.slug}`}
-                className="p-3 rounded-xl border border-slate-200 bg-[#F5F8FB] hover:bg-white hover:border-[#123E68] transition-colors space-y-2"
+                to={`/servicos/${eq.slug}`}
+                className="p-3 rounded-xl border border-slate-200 bg-white hover:border-[#123E68] transition-colors space-y-2"
               >
                 <SkeletonImage
                   wrapperClassName="aspect-[4/3] rounded-lg overflow-hidden bg-[#0B1F3A]"
@@ -639,7 +623,7 @@ export function HomePage() {
               {settings.ctaTitle || DEFAULT_SITE_SETTINGS.ctaTitle}
             </h2>
             <p className="text-slate-300 text-sm sm:text-base mt-2">
-              {settings.ctaSubtitle || DEFAULT_SITE_SETTINGS.ctaSubtitle}
+              {settings.ctaSubtitle || DEFAULT_SITE_SETTINGS.ctaSubtitle} Não cobramos deslocação em Luanda.
             </p>
           </div>
           <Link

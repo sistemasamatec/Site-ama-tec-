@@ -251,17 +251,23 @@ export function EquipmentDetailPage() {
           Consulte o catálogo completo de equipamentos assistidos pela Ama Tec.
         </p>
         <Link
-          to="/equipamentos"
+          to="/servicos"
           className="mt-6 inline-block px-5 py-2.5 bg-[#0B1F3A] text-white text-sm font-semibold rounded-lg"
         >
-          Voltar ao catálogo
+          Voltar aos serviços
         </Link>
       </div>
     );
   }
 
+  const serviceSlugSet = new Set(services.map((s) => s.slug));
   const siblings = equipments
-    .filter((e) => e.categoryId === equipment.categoryId && e.slug !== equipment.slug)
+    .filter(
+      (e) =>
+        e.categoryId === equipment.categoryId &&
+        e.slug !== equipment.slug &&
+        !serviceSlugSet.has(e.slug)
+    )
     .slice(0, 6);
 
   const bannerImageUrl = resolveEquipmentImage(equipment, settings);
@@ -275,7 +281,7 @@ export function EquipmentDetailPage() {
       <SEOHead
         title={equipment.seoTitle}
         description={equipment.seoDescription}
-        path={`/equipamentos/${equipment.slug}`}
+        path={`/servicos/${equipment.slug}`}
       />
 
       {/* Banner Principal do Equipamento */}
@@ -285,12 +291,12 @@ export function EquipmentDetailPage() {
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 mb-3">
               <Link to="/" className="hover:text-white">Início</Link>
               <ChevronRight className="w-3.5 h-3.5" />
-              <Link to="/equipamentos" className="hover:text-white">Equipamentos</Link>
+              <Link to="/servicos" className="hover:text-white">Serviços</Link>
               <ChevronRight className="w-3.5 h-3.5" />
               <span className="text-[#F2B84B]">{equipment.name}</span>
             </div>
             <p className="text-xs font-semibold text-[#F2B84B] mb-1.5">
-              {equipment.categoryLabel} · Página Técnica Ama Tec
+              {equipment.categoryLabel} · Especialidade Ama Tec
             </p>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">{equipment.name}</h1>
             <p className="text-slate-200 mt-3 max-w-2xl leading-relaxed">
@@ -325,7 +331,7 @@ export function EquipmentDetailPage() {
                 href={whatsappHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => trackEvent('whatsapp_click', `/equipamentos/${equipment.slug}`, equipment.slug)}
+                onClick={() => trackEvent('whatsapp_click', `/servicos/${equipment.slug}`, equipment.slug)}
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#123E68] text-white text-sm font-semibold hover:bg-[#184c7e] border border-white/15"
               >
                 <SocialBrandIcon platform="WhatsApp" tone="current" className="w-4 h-4 shrink-0" />
@@ -906,7 +912,7 @@ export function EquipmentDetailPage() {
                   {siblings.map((s) => (
                     <Link
                       key={s.slug}
-                      to={`/equipamentos/${s.slug}`}
+                      to={`/servicos/${s.slug}`}
                       className="text-xs text-slate-300 hover:text-[#F2B84B] transition-colors"
                     >
                       {s.name}

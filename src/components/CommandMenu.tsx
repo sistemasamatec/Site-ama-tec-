@@ -122,7 +122,8 @@ export function CommandMenu() {
       { id: 'pg-portfolio', group: 'Páginas', label: 'Portfólio & Galeria', subtitle: 'Intervenções documentadas em fotos e vídeos', keywords: 'portfolio galeria fotos trabalhos casos antes depois', to: '/portfolio', icon: 'page' },
       { id: 'pg-videos', group: 'Páginas', label: 'Galeria de Vídeos (YouTube & Redes Sociais)', subtitle: 'Vídeos técnicos e canais oficiais Ama Tec', keywords: 'videos youtube facebook instagram tiktok linkedin galeria', to: '/portfolio?aba=videos', icon: 'page' },
       { id: 'pg-results', group: 'Páginas', label: 'Resultados e Qualidade', subtitle: 'Padrões operacionais e compromissos', keywords: 'resultados qualidade metricas', to: '/resultados', icon: 'page' },
-      { id: 'pg-blog', group: 'Páginas', label: 'Blog Técnico', subtitle: 'Guias práticos e prevenção de avarias', keywords: 'blog artigos dicas manutencao', to: '/blog', icon: 'page' },
+      { id: 'pg-blog', group: 'Páginas', label: 'Blogue Técnico', subtitle: 'Guias práticos e prevenção de avarias', keywords: 'blog blogue artigos dicas manutencao', to: '/blog', icon: 'page' },
+      { id: 'pg-faq', group: 'Páginas', label: 'Perguntas Frequentes (FAQ)', subtitle: 'Deslocação, orçamento, equipamentos e atendimento', keywords: 'faq perguntas frequentes duvidas deslocacao orcamento garantia', to: '/faq', icon: 'page' },
       { id: 'pg-contact', group: 'Páginas', label: 'Contactos e Localização', subtitle: 'Golf 2, Rua dos Príncipes, Luanda', keywords: 'contactos morada mapa telefone email', to: '/contactos', icon: 'page' },
       { id: 'pg-maps', group: 'Páginas', label: 'Google Maps & Localização', subtitle: 'Mapa interactivo real e rotas até à oficina Ama Tec', keywords: 'google maps mapa localizacao gps direcoes rota golf 2', to: '/contactos?aba=mapa', icon: 'page' },
       { id: 'pg-careers', group: 'Páginas', label: 'Ama Tec Carreiras — Trabalhe Connosco', subtitle: 'Portal de recrutamento, vagas, estágios e banco de talentos', keywords: 'carreiras emprego trabalho vagas recrutamento curriculo cv estagio', to: '/carreiras', icon: 'page' },
@@ -144,15 +145,18 @@ export function CommandMenu() {
       icon: 'service',
     }));
 
-    const equipment: CommandItem[] = liveEquipments.map((eq) => ({
-      id: `eq-${eq.slug}`,
-      group: 'Equipamentos',
-      label: eq.name,
-      subtitle: `${eq.categoryLabel} · ${eq.coveredTypes.slice(0, 2).join(', ')}`,
-      keywords: `${eq.name} ${eq.categoryLabel} ${eq.coveredTypes.join(' ')} ${eq.commonProblems.join(' ')}`,
-      to: `/equipamentos/${eq.slug}`,
-      icon: 'equipment',
-    }));
+    const serviceSlugSet = new Set(liveServices.map((s) => s.slug));
+    const equipment: CommandItem[] = liveEquipments
+      .filter((eq) => !serviceSlugSet.has(eq.slug))
+      .map((eq) => ({
+        id: `eq-${eq.slug}`,
+        group: 'Serviços',
+        label: eq.name,
+        subtitle: `${eq.categoryLabel} · ${eq.coveredTypes.slice(0, 2).join(', ')}`,
+        keywords: `${eq.name} ${eq.categoryLabel} ${eq.coveredTypes.join(' ')} ${eq.commonProblems.join(' ')}`,
+        to: `/servicos/${eq.slug}`,
+        icon: 'equipment',
+      }));
 
     return [...actions, ...pages, ...services, ...equipment];
   }, [settings.whatsappNumber, liveServices, liveEquipments, isAdmin]);

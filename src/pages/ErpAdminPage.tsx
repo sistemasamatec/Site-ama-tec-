@@ -153,7 +153,12 @@ export function ErpAdminPage() {
     ];
     return q && valid.includes(q as AdminTab) ? (q as AdminTab) : 'messages';
   }, [searchParams]);
-  const [tab, setTab] = useState<AdminTab>(initialAdminTab);
+  const [tab, setTab] = useState<AdminTab>(() =>
+    initialAdminTab === 'equipments' ? 'services' : initialAdminTab
+  );
+  const [servicesSubTab, setServicesSubTab] = useState<'areas' | 'especialidades'>(() =>
+    initialAdminTab === 'equipments' ? 'especialidades' : 'areas'
+  );
   const erpPortalUrl =
     safeExternalHref((import.meta.env.VITE_ERP_PORTAL_URL || '').trim()) || DEFAULT_ERP_PORTAL_URL;
   const [authLoading, setAuthLoading] = useState(false);
@@ -1671,8 +1676,7 @@ export function ErpAdminPage() {
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 p-1.5 rounded-xl w-fit">
           {[
             { id: 'messages' as const, label: `Mensagens & ERP (${contactMessages.length})` },
-            { id: 'services' as const, label: `Serviços (${effectiveAdminServices.length})` },
-            { id: 'equipments' as const, label: `Equipamentos (${effectiveAdminEquipments.length})` },
+            { id: 'services' as const, label: `Serviços (${effectiveAdminServices.length + effectiveAdminEquipments.length})` },
             { id: 'careers_hr' as const, label: `Carreiras & RH (${jobPostings.length})` },
             { id: 'content' as const, label: 'Blog & Portfólio' },
             { id: 'youtube_videos' as const, label: `YouTube & Vídeos (${videoItems.length})` },
@@ -1696,38 +1700,65 @@ export function ErpAdminPage() {
         </div>
 
         {tab === 'services' && user && (
-          <AdminServicesCrudTab
-            user={user}
-            dbServices={dbServices}
-            servicesManaged={servicesManaged}
-            galleryOptions={galleryOptions}
-            onUploaded={() => void loadServerData()}
-            onFeedback={(msg, variant = 'success') => {
-              if (variant === 'error') {
-                notifyError(msg, msg, { toastTitle: 'Erro em Serviços' });
-              } else {
-                notifySuccess(msg, { toastTitle: 'Serviços actualizados' });
-              }
-            }}
-          />
-        )}
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 p-1 rounded-xl w-fit">
+              <button
+                type="button"
+                onClick={() => setServicesSubTab('areas')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  servicesSubTab === 'areas'
+                    ? 'bg-[#123E68] text-white'
+                    : 'text-slate-600 hover:text-[#0B1F3A]'
+                }`}
+              >
+                Áreas de serviço ({effectiveAdminServices.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setServicesSubTab('especialidades')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  servicesSubTab === 'especialidades'
+                    ? 'bg-[#123E68] text-white'
+                    : 'text-slate-600 hover:text-[#0B1F3A]'
+                }`}
+              >
+                Especialidades por equipamento ({effectiveAdminEquipments.length})
+              </button>
+            </div>
 
-        {tab === 'equipments' && user && (
-          <AdminEquipmentsCrudTab
-            user={user}
-            dbEquipments={dbEquipments}
-            equipmentsManaged={equipmentsManaged}
-            services={effectiveAdminServices}
-            galleryOptions={galleryOptions}
-            onUploaded={() => void loadServerData()}
-            onFeedback={(msg, variant = 'success') => {
-              if (variant === 'error') {
-                notifyError(msg, msg, { toastTitle: 'Erro em Equipamentos' });
-              } else {
-                notifySuccess(msg, { toastTitle: 'Equipamentos actualizados' });
-              }
-            }}
-          />
+            {servicesSubTab === 'areas' ? (
+              <AdminServicesCrudTab
+                user={user}
+                dbServices={dbServices}
+                servicesManaged={servicesManaged}
+                galleryOptions={galleryOptions}
+                onUploaded={() => void loadServerData()}
+                onFeedback={(msg, variant = 'success') => {
+                  if (variant === 'error') {
+                    notifyError(msg, msg, { toastTitle: 'Erro em Serviços' });
+                  } else {
+                    notifySuccess(msg, { toastTitle: 'Serviços actualizados' });
+                  }
+                }}
+              />
+            ) : (
+              <AdminEquipmentsCrudTab
+                user={user}
+                dbEquipments={dbEquipments}
+                equipmentsManaged={equipmentsManaged}
+                services={effectiveAdminServices}
+                galleryOptions={galleryOptions}
+                onUploaded={() => void loadServerData()}
+                onFeedback={(msg, variant = 'success') => {
+                  if (variant === 'error') {
+                    notifyError(msg, msg, { toastTitle: 'Erro em Serviços' });
+                  } else {
+                    notifySuccess(msg, { toastTitle: 'Serviços actualizados' });
+                  }
+                }}
+              />
+            )}
+          </div>
         )}
 
         {tab === 'social_proof' && user && (
@@ -1983,7 +2014,7 @@ export function ErpAdminPage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-lg font-bold text-[#0B1F3A]">
-                    Publicar artigo no Blog Técnico
+                    Publicar artigo no Blogue Técnico
                   </h2>
                   {blogPosts.length === 0 && (
                     <button
@@ -3590,7 +3621,7 @@ export function ErpAdminPage() {
                       ) : (
                         <span className="text-lg font-bold tracking-tight text-[#0B1F3A]">Ama Tec</span>
                       )}
-                      <span className="text-[11px] text-slate-400">Serviços · Equipamentos</span>
+                      <span className="text-[11px] text-slate-400">Serviços · Assistência</span>
                     </div>
                   </div>
 

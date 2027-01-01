@@ -70,6 +70,7 @@ async function runVerification() {
     '/resultados',
     '/blog',
     '/contactos',
+    '/faq',
     '/politica-de-privacidade',
     '/cookies',
     '/portal-cliente',
@@ -194,12 +195,12 @@ async function runVerification() {
 
     const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
     const sitemapXml = await sitemapRes.text();
-    for (const route of ['/portfolio', '/cookies', '/contactos', '/blog', '/agendamento', '/carreiras', '/carreiras/vagas', '/carreiras/estagios']) {
+    for (const route of ['/portfolio', '/cookies', '/contactos', '/faq', '/blog', '/agendamento', '/carreiras', '/carreiras/vagas', '/carreiras/estagios']) {
       assert.ok(sitemapXml.includes(route), `Rota ausente no sitemap: ${route}`);
     }
     assert.ok(robotsTxt.includes('Disallow: /carreiras/acompanhar'), 'robots.txt deve proteger /carreiras/acompanhar');
     for (const eq of EQUIPMENT_CATALOG) {
-      assert.ok(sitemapXml.includes(`/equipamentos/${eq.slug}`), `Equipamento ausente no sitemap: ${eq.slug}`);
+      assert.ok(sitemapXml.includes(`/servicos/${eq.slug}`), `Especialidade ausente no sitemap: ${eq.slug}`);
     }
     for (const svc of SERVICES_CATALOG) {
       assert.ok(sitemapXml.includes(`/servicos/${svc.slug}`), `Serviço ausente no sitemap: ${svc.slug}`);

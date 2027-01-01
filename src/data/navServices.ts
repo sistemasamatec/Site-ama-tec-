@@ -31,6 +31,5 @@ export const NAV_SERVICE_ITEMS: NavServiceItem[] = [
   { title: 'Assistência industrial', subtitle: 'Equipamentos trifásicos', icon: 'Factory', to: '/servicos/assistencia-industrial' },
   { title: 'Instalações eléctricas', subtitle: 'Quadros e protecções', icon: 'Zap', to: '/servicos/instalacoes-eletricas' },
   { title: 'Informática e comercial', subtitle: 'Computadores, POS, balanças', icon: 'Monitor', to: '/servicos/informatica-comercial' },
-  { title: 'Equipamentos', subtitle: 'Ver o catálogo completo', icon: 'LayoutGrid', to: '/equipamentos' },
   { title: 'Como funciona', subtitle: 'Do pedido à entrega', icon: 'ListChecks', to: '/como-funciona' },
 ];

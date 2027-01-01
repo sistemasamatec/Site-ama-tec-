@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, Building2, ShieldCheck, Wrench } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
+import { SkeletonImage } from '../components/Skeleton';
 import { AMA_TEC_INFO, DEFAULT_SITE_SETTINGS } from '../data/defaultContent';
 import { useAppContext } from '../context/AppContext';
 import { isSafeImageUrl } from '../lib/mediaHelpers';
@@ -58,16 +59,19 @@ export function AboutPage() {
           </div>
 
           <div className="lg:col-span-6">
-            <div className="rounded-2xl overflow-hidden border border-slate-200 aspect-[16/10]">
-              <img
+            <div className="rounded-2xl overflow-hidden border border-slate-200 aspect-[16/10] bg-slate-100">
+              <SkeletonImage
                 src={
                   isSafeImageUrl(settings.aboutImageUrl)
                     ? settings.aboutImageUrl
                     : DEFAULT_SITE_SETTINGS.aboutImageUrl
                 }
+                fallbackSrc={DEFAULT_SITE_SETTINGS.aboutImageUrl}
+                fallbackTitle="Oficina Técnica Ama Tec"
                 alt="Instalações técnicas da Ama Tec em Luanda"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
+                wrapperClassName="w-full h-full"
               />
             </div>
           </div>
@@ -101,15 +105,15 @@ export function AboutPage() {
           <div>
             <h3 className="text-xl font-bold text-[#0B1F3A]">Precisa de assistência técnica?</h3>
             <p className="text-sm text-slate-600 mt-1">
-              Explore o catálogo de equipamentos ou agende directamente a avaliação.
+              Explore os nossos serviços ou agende directamente a avaliação.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Link
-              to="/equipamentos"
+              to="/servicos"
               className="px-4 py-2.5 rounded-lg border border-slate-300 text-sm font-semibold text-[#0B1F3A] hover:bg-slate-50"
             >
-              Ver equipamentos
+              Ver serviços
             </Link>
             <Link
               to="/agendamento"

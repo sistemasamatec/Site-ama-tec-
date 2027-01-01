@@ -364,7 +364,7 @@ export function AdminEquipmentsCrudTab({
             Equipamentos · Páginas Individuais ({counts.total})
           </h2>
           <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
-            Cada equipamento mantém a sua página SEO dedicada (<span className="font-mono">/equipamentos/slug</span>), com a mesma estrutura dos Serviços: <strong>Banner principal</strong>, <strong>Visão Geral</strong>, <strong>Imagens de Serviços Feitos</strong> e <strong>Vídeos</strong> — ligada aos serviços correspondentes.
+            Cada especialidade é apresentada em <span className="font-mono">/servicos/slug</span>, com a mesma estrutura unificada dos Serviços: <strong>Banner principal</strong>, <strong>Visão Geral</strong>, <strong>Imagens de Serviços Feitos</strong>, <strong>Vídeos</strong> e <strong>Prova Social</strong>.
           </p>
         </div>
 
@@ -767,7 +767,7 @@ export function AdminEquipmentsCrudTab({
                       </div>
                       <p className="text-xs text-slate-600 line-clamp-1">{eq.shortDescription}</p>
                       <p className="text-[11px] text-slate-500 font-mono">
-                        /equipamentos/{eq.slug} · {(eq.serviceSlugs || []).length} serviços ligados
+                        /servicos/{eq.slug} · {(eq.serviceSlugs || []).length} serviços ligados
                       </p>
                     </div>
                   </div>
@@ -796,17 +796,17 @@ export function AdminEquipmentsCrudTab({
                     ) : (
                       <>
                         <Link
-                          to={`/equipamentos/${eq.slug}?aba=imagens`}
+                          to={`/servicos/${eq.slug}?aba=imagens`}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#123E68] hover:bg-slate-50"
-                          title="Abrir aba de fotos realizadas deste equipamento"
+                          title="Abrir aba de fotos realizadas deste serviço"
                         >
                           <Camera className="w-3.5 h-3.5" />
                           <span className="hidden sm:inline">Fotos</span>
                         </Link>
                         <Link
-                          to={`/equipamentos/${eq.slug}`}
+                          to={`/servicos/${eq.slug}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#123E68] hover:bg-slate-50"
-                          title="Abrir página pública do equipamento"
+                          title="Abrir página pública do serviço"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </Link>

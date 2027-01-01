@@ -7,15 +7,15 @@ const routeLoaders: Array<{ match: (path: string) => boolean; load: RouteLoader 
   { match: (p) => p === '/', load: () => import('../pages/HomePage') },
   { match: (p) => p === '/sobre-nos', load: () => import('../pages/AboutPage') },
   { match: (p) => p === '/servicos', load: () => import('../pages/ServicesPage') },
-  { match: (p) => p.startsWith('/servicos/'), load: () => import('../pages/ServiceDetailPage') },
-  { match: (p) => p === '/equipamentos', load: () => import('../pages/EquipmentCatalogPage') },
-  { match: (p) => p.startsWith('/equipamentos/'), load: () => import('../pages/EquipmentDetailPage') },
+  { match: (p) => p.startsWith('/servicos/'), load: () => import('../pages/UnifiedServiceDetailPage') },
+  { match: (p) => p.startsWith('/equipamentos/'), load: () => import('../pages/UnifiedServiceDetailPage') },
   { match: (p) => p === '/agendamento', load: () => import('../pages/SchedulingPage') },
   { match: (p) => p === '/como-funciona', load: () => import('../pages/HowItWorksPage') },
   { match: (p) => p === '/portfolio' || p === '/galeria', load: () => import('../pages/PortfolioPage') },
   { match: (p) => p === '/resultados', load: () => import('../pages/ResultsPage') },
   { match: (p) => p === '/blog' || p.startsWith('/blog/'), load: () => import('../pages/BlogPage') },
   { match: (p) => p === '/contactos', load: () => import('../pages/ContactPage') },
+  { match: (p) => p === '/faq', load: () => import('../pages/FaqPage') },
   { match: (p) => p === '/politica-de-privacidade', load: () => import('../pages/PrivacyPolicyPage') },
   { match: (p) => p === '/cookies', load: () => import('../pages/CookiesPage') },
   { match: (p) => p === '/portal-cliente', load: () => import('../pages/ClientPortalPage') },
@@ -51,7 +51,7 @@ export function prefetchRoute(to: To): void {
 }
 
 export function prefetchCoreRoutesIdle(): void {
-  const corePaths = ['/servicos', '/equipamentos', '/agendamento', '/portal-cliente', '/contactos'];
+  const corePaths = ['/servicos', '/agendamento', '/portal-cliente', '/contactos'];
   const schedule =
     typeof window !== 'undefined' && 'requestIdleCallback' in window
       ? (cb: () => void) =>

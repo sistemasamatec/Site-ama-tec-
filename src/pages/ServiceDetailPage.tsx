@@ -489,17 +489,19 @@ export function ServiceDetailPage() {
                       Equipamentos relacionados ({relatedEquipments.length})
                     </h2>
                     <Link
-                      to="/equipamentos"
+                      to="/servicos"
                       className="text-xs font-semibold text-[#123E68] hover:underline whitespace-nowrap"
                     >
-                      Ver catálogo completo
+                      Ver todos os serviços
                     </Link>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {relatedEquipments.map((eq) => (
+                    {relatedEquipments
+                      .filter((eq) => eq.slug !== service.slug)
+                      .map((eq) => (
                       <Link
                         key={eq.slug}
-                        to={`/equipamentos/${eq.slug}`}
+                        to={`/servicos/${eq.slug}`}
                         className="group bg-white border border-slate-200 rounded-xl overflow-hidden hover:border-[#123E68] flex items-center gap-3.5 p-2.5 transition-colors"
                       >
                         <SkeletonImage

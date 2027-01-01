@@ -126,10 +126,11 @@ export function AiAssistantWidget() {
         onClick={handleOpen}
         aria-label="Abrir Assistente Técnico IA Ama Tec"
         aria-expanded={open}
-        className="inline-flex items-center gap-2 h-11 px-4 rounded-full bg-[#0B1F3A] text-white text-xs font-semibold border border-[#F2B84B]/50 shadow-lg hover:bg-[#123E68] transition-colors whitespace-nowrap"
+        className="inline-flex items-center gap-2 h-10 sm:h-11 px-3 sm:px-4 rounded-full bg-[#0B1F3A] text-white text-xs font-semibold border border-[#F2B84B]/50 shadow-lg hover:bg-[#123E68] transition-colors whitespace-nowrap"
       >
         <Bot className="w-4 h-4 text-[#F2B84B]" />
-        <span>Assistente IA</span>
+        <span>Assistente</span>
+        <span className="hidden sm:inline -ml-1">IA</span>
       </button>
 
       <AnimatePresence>

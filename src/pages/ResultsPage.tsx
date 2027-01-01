@@ -122,6 +122,9 @@ export function ResultsPage() {
             <h2 className="text-xl font-bold mt-1">
               Solicite uma avaliação técnica transparente para o seu equipamento
             </h2>
+            <p className="text-sm text-slate-300 mt-1">
+              Não cobramos deslocação em Luanda. Orçamento apresentado antes da execução.
+            </p>
           </div>
           <Link
             to="/agendamento"

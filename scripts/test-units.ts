@@ -124,7 +124,10 @@ for (const s of SERVICES_CATALOG) {
   assert.equal(m.status, 200);
   assert.equal(m.title, s.seoTitle);
 }
-for (const e of EQUIPMENT_CATALOG) assert.equal(resolvePageMeta(`/equipamentos/${e.slug}`).status, 200);
+for (const e of EQUIPMENT_CATALOG) {
+  assert.equal(resolvePageMeta(`/servicos/${e.slug}`).status, 200);
+  assert.equal(resolvePageMeta(`/equipamentos/${e.slug}`).path, `/servicos/${e.slug}`);
+}
 assert.equal(resolvePageMeta('/carreiras').status, 200);
 assert.equal(resolvePageMeta('/carreiras/acompanhar').noindex, true);
 assert.equal(resolvePageMeta('/nao-existe').status, 404, 'Rota desconhecida deve devolver 404');

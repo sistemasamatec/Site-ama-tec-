@@ -864,7 +864,7 @@ function executeCatalogSearch(queryText: string) {
       slug: e.slug,
       name: e.name,
       category: e.categoryLabel,
-      url: `/equipamentos/${e.slug}`,
+      url: `/servicos/${e.slug}`,
       commonProblems: e.commonProblems,
       note: 'A reparação depende sempre de avaliação técnica prévia.',
     })),
@@ -1554,6 +1554,26 @@ async function startServer() {
       pendingIntakeCount: store.intakeQueue.filter((i) => !i.syncedToFirestore).length,
     };
     res.json({ ok: true, metrics: snapshot });
+  });
+
+  // Public aggregated operational counters (strictly non-PII, rate-limited)
+  app.get('/api/metrics/public', (req: Request, res: Response) => {
+    const ip = req.ip || 'unknown';
+    if (!checkRateLimit(`metrics_public:${ip}`, 60, 60_000)) {
+      res.status(429).json({ error: 'Limite temporário atingido.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      updatedAt: new Date().toISOString(),
+      metrics: {
+        totalPageViews: store.metrics.totalPageViews,
+        uniqueVisitors: store.metrics.visitorHashes.length,
+        whatsappClicks: store.metrics.whatsappClicks,
+        bookingSubmits: store.metrics.bookingSubmits,
+      },
+    });
   });
 
   // AI Agent Endpoint (Gemini Function Calling -> Catalog Search + ERP Intake Elevation)
@@ -2604,12 +2624,12 @@ Página actual do visitante: ${safeCurrentPath}`;
       '/',
       '/sobre-nos',
       '/servicos',
-      '/equipamentos',
       '/agendamento',
       '/como-funciona',
       '/portfolio',
       '/resultados',
       '/blog',
+      '/faq',
       '/contactos',
       '/politica-de-privacidade',
       '/cookies',
@@ -2620,7 +2640,13 @@ Página actual do visitante: ${safeCurrentPath}`;
       '/carreiras/estagios',
       '/carreiras/candidatura',
     ];
-    const blogRoutes = store.publishedBlogSlugs
+    const defaultBlogSlugs = [
+      'protecao-eletrica-para-placas-inverter-em-luanda',
+      'cuidados-essenciais-maquinas-lavar-roupa',
+      'manutencao-preventiva-cozinhas-lavandarias-industriais',
+      'boas-praticas-equipamentos-pos-impressoras-termicas',
+    ];
+    const blogRoutes = Array.from(new Set([...defaultBlogSlugs, ...store.publishedBlogSlugs]))
       .filter((slug) => /^[a-z0-9_-]{3,128}$/.test(slug))
       .map((slug) => `/blog/${slug}`);
     const activeJobRoutes = store.publishedJobsSeo
@@ -2629,8 +2655,8 @@ Página actual do visitante: ${safeCurrentPath}`;
     const allUrls = Array.from(
       new Set([
         ...staticRoutes,
-        ...EQUIPMENT_CATALOG.map((e) => `/equipamentos/${e.slug}`),
         ...SERVICES_CATALOG.map((s) => `/servicos/${s.slug}`),
+        ...EQUIPMENT_CATALOG.map((e) => `/servicos/${e.slug}`),
         ...blogRoutes,
         ...activeJobRoutes,
       ])

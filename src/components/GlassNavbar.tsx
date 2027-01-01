@@ -11,7 +11,6 @@ import {
   House,
   Images,
   Info,
-  LayoutGrid,
   ListChecks,
   Menu,
   Monitor,
@@ -74,12 +73,6 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
       to: `/servicos/${svc.slug}`,
     })),
     {
-      title: 'Equipamentos',
-      subtitle: 'Ver o catálogo completo',
-      icon: LayoutGrid,
-      to: '/equipamentos',
-    },
-    {
       title: 'Como funciona',
       subtitle: 'Do pedido à entrega',
       icon: ListChecks,
@@ -97,10 +90,12 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
   const [hoveredNav, setHoveredNav] = useState<CenterNavId | null>(null);
   const [focusedNav, setFocusedNav] = useState<CenterNavId | null>(null);
   const [logoReady, setLogoReady] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const openedByMouseRef = useRef<number>(0);
 
   useEffect(() => {
     setLogoReady(false);
+    setLogoFailed(false);
   }, [settings.logoUrl]);
 
   const {
@@ -297,7 +292,7 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
                   }}
                   className="inline-flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-[#0B1F3A] whitespace-nowrap shrink-0"
                 >
-                  {isSafeImageUrl(settings.logoUrl) && (
+                  {isSafeImageUrl(settings.logoUrl) && !logoFailed && (
                     <img
                       src={settings.logoUrl}
                       alt={AMA_TEC_INFO.brandName}
@@ -305,7 +300,10 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
                       onLoad={(e) => {
                         if (e.currentTarget.naturalWidth > 0) setLogoReady(true);
                       }}
-                      onError={() => setLogoReady(false)}
+                      onError={() => {
+                        setLogoReady(false);
+                        setLogoFailed(true);
+                      }}
                       className={
                         logoReady
                           ? 'h-7 sm:h-8 w-auto max-w-[115px] sm:max-w-[140px] object-contain'
@@ -313,7 +311,7 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
                       }
                     />
                   )}
-                  {(!isSafeImageUrl(settings.logoUrl) || !logoReady) && (
+                  {(!isSafeImageUrl(settings.logoUrl) || !logoReady || logoFailed) && (
                     <span>Ama Tec</span>
                   )}
                 </SmartLink>
@@ -678,7 +676,7 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
                   onClick={() => closeServicesMenu()}
                   className="font-medium text-slate-600 hover:text-[#0B1F3A] transition-colors"
                 >
-                  Blog Técnico
+                  Blogue Técnico
                 </SmartLink>
               </div>
             </motion.div>
