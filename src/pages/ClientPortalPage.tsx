@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, MessageCircle, CalendarCheck } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
@@ -12,17 +11,6 @@ export function ClientPortalPage() {
   const portalUrl =
     safeExternalHref((import.meta.env.VITE_ERP_PORTAL_URL || '').trim()) ||
     DEFAULT_ERP_PORTAL_URL;
-
-  useEffect(() => {
-    // Redireciona automaticamente apenas fora de iframes (evita quebrar pré-visualizações incorporadas)
-    try {
-      if (typeof window !== 'undefined' && window.self === window.top) {
-        window.location.replace(portalUrl);
-      }
-    } catch {
-      // Cross-origin iframe guard: mantém cartão com botão explícito
-    }
-  }, [portalUrl]);
 
   const whatsappHref = `https://wa.me/${settings.whatsappNumber.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
     'Olá Ama Tec, gostaria de acompanhar o estado do meu pedido de assistência.'
@@ -48,51 +36,51 @@ export function ClientPortalPage() {
         </div>
       </section>
 
-      <section className="max-w-[760px] mx-auto px-4 sm:px-6 py-14">
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 sm:p-10 space-y-6 text-center">
-          <div className="w-12 h-12 rounded-xl bg-[#0B1F3A] text-[#F2B84B] flex items-center justify-center mx-auto">
-            <ExternalLink className="w-6 h-6" />
-          </div>
+      <section className="max-w-[960px] mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-10">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <a
+            href={portalUrl}
+            className="group rounded-2xl bg-[#0B1F3A] text-white p-6 flex flex-col gap-3 hover:bg-[#123E68] transition-colors"
+          >
+            <ExternalLink className="w-6 h-6 text-[#F2B84B]" />
+            <h2 className="text-lg font-bold">Entrar no meu portal</h2>
+            <p className="text-sm text-slate-300">Acompanhe os seus pedidos no sistema Ama Tec 365.</p>
+          </a>
+          <Link
+            to="/agendamento"
+            className="rounded-2xl bg-white border border-slate-200 p-6 flex flex-col gap-3 hover:border-[#123E68] transition-colors"
+          >
+            <CalendarCheck className="w-6 h-6 text-[#123E68]" />
+            <h2 className="text-lg font-bold text-[#0B1F3A]">Novo agendamento</h2>
+            <p className="text-sm text-slate-600">Peça assistência para um equipamento.</p>
+          </Link>
+          <a
+            href={whatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-2xl bg-white border border-slate-200 p-6 flex flex-col gap-3 hover:border-[#16A34A] transition-colors"
+          >
+            <MessageCircle className="w-6 h-6 text-[#16A34A]" />
+            <h2 className="text-lg font-bold text-[#0B1F3A]">Apoio por WhatsApp</h2>
+            <p className="text-sm text-slate-600">Pergunte pelo estado do seu pedido.</p>
+          </a>
+        </div>
 
-          <div className="space-y-2">
-            <h2 className="text-2xl font-bold text-[#0B1F3A]">
-              Aceder ao Portal do Cliente
-            </h2>
-            <p className="text-sm text-slate-600 leading-relaxed max-w-lg mx-auto">
-              Todos os pedidos submetidos no site são encaminhados directamente para o sistema Ama Tec 365. Utilize o botão abaixo para abrir o portal oficial e acompanhar o seu atendimento.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <a
-              href={portalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#0B1F3A] text-white text-sm font-bold hover:bg-[#123E68] transition-colors"
-            >
-              <span>Abrir Portal Ama Tec 365</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
-
-            <Link
-              to="/agendamento"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg border border-slate-300 text-[#0B1F3A] text-sm font-semibold hover:bg-slate-50 transition-colors"
-            >
-              <CalendarCheck className="w-4 h-4" />
-              <span>Novo agendamento</span>
-            </Link>
-
-            <a
-              href={whatsappHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#16A34A] text-white text-sm font-semibold hover:bg-[#15803D] transition-colors"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>Apoio WhatsApp</span>
-            </a>
-          </div>
-
+        <div>
+          <h2 className="text-xl font-bold text-[#0B1F3A]">Como acompanhar a sua assistência</h2>
+          <ol className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {[
+              ['Faça o pedido', 'Preencha o agendamento com os dados do equipamento e da avaria.'],
+              ['Receba o orçamento', 'Apresentamos o orçamento antes de executar o serviço.'],
+              ['Acompanhe', 'Consulte o portal ou fale connosco pelo WhatsApp.'],
+            ].map(([title, text], i) => (
+              <li key={title} className="rounded-xl bg-[#F5F8FB] border border-slate-200 p-5">
+                <span className="text-sm font-bold text-[#123E68]">{i + 1}.</span>
+                <h3 className="font-semibold text-[#0B1F3A]">{title}</h3>
+                <p className="mt-1 text-sm text-slate-600">{text}</p>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
     </>
