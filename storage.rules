@@ -19,7 +19,7 @@ service firebase.storage {
         && request.auth.token.email_verified == true
         && (
           request.auth.token.email == 'amatec.electronica@gmail.com'
-          || firestore.exists(/databases/ai-studio-3e4d088b-127a-42bf-b3a8-5a7ed2a92ac4/documents/admins/$(request.auth.uid))
+          || firestore.get(/databases/ai-studio-3e4d088b-127a-42bf-b3a8-5a7ed2a92ac4/documents/admins/$(request.auth.uid)).data.role == 'admin'
         );
     }
   }

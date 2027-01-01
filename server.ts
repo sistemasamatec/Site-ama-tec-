@@ -398,6 +398,8 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const FIREBASE_UID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+// Modelo do assistente IA: configurável sem alterar o código.
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || '').trim() || 'gemini-4-hydrogen';
 
 function sanitizeText(val: unknown, maxLen: number): string {
   if (typeof val !== 'string') return '';
@@ -533,8 +535,13 @@ async function verifyAdminBearer(req: Request, res: Response): Promise<boolean> 
       }
     );
     if (adminCheckRes.ok) {
-      clearAuthFailures(adminKey);
-      return true;
+      const adminDoc = (await adminCheckRes.json()) as {
+        fields?: { role?: { stringValue?: string } };
+      };
+      if (adminDoc.fields?.role?.stringValue === 'admin') {
+        clearAuthFailures(adminKey);
+        return true;
+      }
     }
 
     recordAuthFailure(adminKey);
@@ -1595,7 +1602,7 @@ Página actual do visitante: ${safeCurrentPath}`;
       const tools = [{ functionDeclarations: [searchCatalogTool, elevateRequestToErpTool] }];
 
       let response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_MODEL,
         contents,
         config: {
           systemInstruction,
@@ -1648,7 +1655,9 @@ Página actual do visitante: ${safeCurrentPath}`;
               String(args.fullName || '').trim().length < 2 ||
               digitsOnly(String(args.phone || '')).length < 6 ||
               !EMAIL_REGEX.test(String(args.email || '').trim()) ||
-              String(args.problemDescription || '').trim().length < 5
+              String(args.problemDescription || '').trim().length < 5 ||
+              String(args.equipmentName || '').trim().length < 2 ||
+              !/^\d{4}-\d{2}-\d{2}$/.test(String(args.preferredDate || '').trim())
             ) {
               toolParts.push({
                 functionResponse: {
@@ -1656,7 +1665,7 @@ Página actual do visitante: ${safeCurrentPath}`;
                   name: 'elevateRequestToErp',
                   response: {
                     ok: false,
-                    error: 'Dados incompletos: peça ao cliente nome completo, telefone, email válido e descrição da avaria.',
+                    error: 'Dados incompletos: peça ao cliente nome completo, telefone, email válido, equipamento, descrição da avaria e data (AAAA-MM-DD).',
                   },
                 },
               });
@@ -1684,7 +1693,7 @@ Página actual do visitante: ${safeCurrentPath}`;
                 municipality: String(args.municipality || ''),
                 neighborhood: String(args.neighborhood || ''),
                 address: String(args.address || ''),
-                preferredDate: String(args.preferredDate || new Date().toISOString().slice(0, 10)),
+                preferredDate: String(args.preferredDate).trim(),
                 preferredPeriod: (args.preferredPeriod as 'manha' | 'tarde' | 'flexivel') || 'flexivel',
                 consentAccepted: true,
               });
@@ -1724,7 +1733,7 @@ Página actual do visitante: ${safeCurrentPath}`;
         contents.push({ role: 'user', parts: toolParts });
 
         response = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: GEMINI_MODEL,
           contents,
           config: {
             systemInstruction,
@@ -1747,8 +1756,8 @@ Página actual do visitante: ${safeCurrentPath}`;
         createdRequest: createdItem,
         suggestedLinks,
       });
-    } catch {
-      console.error('Erro no Agente IA Ama Tec.');
+    } catch (err) {
+      console.error('Erro no Agente IA Ama Tec:', err instanceof Error ? err.message : 'desconhecido');
       res.status(500).json({
         error: 'Não foi possível processar a análise IA neste momento.',
       });
