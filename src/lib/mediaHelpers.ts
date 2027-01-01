@@ -324,11 +324,31 @@ export function resolveServiceBannerImage(
     : getServiceFallbackImage(service.slug);
 }
 
-export async function uploadAdminImageFile(file: File, idToken: string): Promise<string> {
+// Reduz fotografias grandes antes do envio. Se o navegador não conseguir, envia o original.
+async function shrinkImage(file: File): Promise<File> {
+  if (file.type === 'image/gif') return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= 1024 * 1024) return file;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.85));
+    if (!blob || blob.type !== 'image/webp' || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.webp', { type: 'image/webp' });
+  } catch {
+    return file;
+  }
+}
+
+export async function uploadAdminImageFile(original: File, idToken: string): Promise<string> {
   const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
-  if (!allowed.includes(file.type.toLowerCase())) {
+  if (!allowed.includes(original.type.toLowerCase())) {
     throw new Error('Formato não suportado. Utilize JPG, PNG, WEBP ou GIF.');
   }
+  const file = await shrinkImage(original);
   if (file.size > 5 * 1024 * 1024) {
     throw new Error('A imagem excede o limite de 5 MB.');
   }
@@ -353,9 +373,9 @@ export async function uploadAdminImageFile(file: File, idToken: string): Promise
     }),
   });
 
-  const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
   if (!res.ok || !data.url) {
-    throw new Error(data.error || 'Erro ao carregar imagem para o servidor.');
+    throw new Error(data.error || `Erro ao carregar imagem para o servidor (HTTP ${res.status}).`);
   }
   return data.url;
 }

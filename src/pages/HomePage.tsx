@@ -119,7 +119,7 @@ export function HomePage() {
       {/* Secção 1 — Hero principal */}
       <section className="relative overflow-hidden bg-[#061830] text-white">
         <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 pt-12 sm:pt-16 lg:pt-20 pb-16 lg:pb-24 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          <div className="lg:col-span-6 flex flex-col justify-center">
+          <div className="lg:col-span-5 flex flex-col justify-center">
             <p className="text-xs font-medium tracking-wide text-[#F2B84B] mb-3">
               {settings.heroBadge || DEFAULT_SITE_SETTINGS.heroBadge}
             </p>
@@ -163,8 +163,8 @@ export function HomePage() {
             </div>
           </div>
 
-          <div className="lg:col-span-6 [perspective:1200px] lg:pl-4">
-            <div className="group relative mx-auto w-full max-w-[540px] lg:max-w-none aspect-[4/3] sm:aspect-[5/4] lg:aspect-[11/10]">
+          <div className="lg:col-span-7 [perspective:1200px] lg:pl-4">
+            <div className="group relative mx-auto w-full max-w-[720px] lg:max-w-none aspect-square sm:aspect-[5/4] lg:aspect-[11/10]">
               <div
                 aria-hidden="true"
                 className="hidden sm:block absolute inset-0 rounded-[28px] bg-[#0F335E] border border-white/10 shadow-2xl translate-x-3 translate-y-3 lg:translate-x-4 lg:translate-y-4 transition-transform duration-500 ease-out motion-reduce:transform-none lg:[transform:rotateY(-8deg)_rotateX(2deg)_rotateZ(-0.5deg)] lg:group-hover:[transform:rotateY(-3deg)_rotateX(1deg)_rotateZ(0deg)]"
