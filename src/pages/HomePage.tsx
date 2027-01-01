@@ -164,7 +164,7 @@ export function HomePage() {
           </div>
 
           <div className="lg:col-span-7 [perspective:1200px] lg:pl-4">
-            <div className="group relative mx-auto w-full max-w-[720px] lg:max-w-none aspect-square sm:aspect-[5/4] lg:aspect-[11/10]">
+            <div className="group relative -mx-4 sm:mx-auto sm:w-full sm:max-w-[720px] lg:max-w-none aspect-[4/5] sm:aspect-[5/4] lg:aspect-auto lg:h-[640px] lg:-mr-6">
               <div
                 aria-hidden="true"
                 className="hidden sm:block absolute inset-0 rounded-[28px] bg-[#0F335E] border border-white/10 shadow-2xl translate-x-3 translate-y-3 lg:translate-x-4 lg:translate-y-4 transition-transform duration-500 ease-out motion-reduce:transform-none lg:[transform:rotateY(-8deg)_rotateX(2deg)_rotateZ(-0.5deg)] lg:group-hover:[transform:rotateY(-3deg)_rotateX(1deg)_rotateZ(0deg)]"
