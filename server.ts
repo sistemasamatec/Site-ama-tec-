@@ -29,6 +29,7 @@ import {
   verifyCandidateOtp,
   verifySignedDocumentToken,
 } from './server/careersCrypto.ts';
+import { deleteImage, isCloudinaryConfigured, listImages, uploadImage } from './server/cloudinary.ts';
 import { CANDIDATE_STATUS_ORDER, CAREERS_BRAND, isJobPubliclyActive } from './src/data/careers.ts';
 import { parseGoogleMapsUrl, safeGoogleMapsHref } from './src/lib/mediaHelpers.ts';
 import type {
@@ -1017,16 +1018,22 @@ async function startServer() {
         res.status(400).json({ error: 'Nome de ficheiro inválido.' });
         return;
       }
-      fs.writeFileSync(targetPath, buffer);
+      let url = `/uploads/${safeFilename}`;
+      if (isCloudinaryConfigured()) {
+        url = await uploadImage(buffer, safeFilename.replace(/\.[^.]+$/, ''), mimeType);
+      } else {
+        fs.writeFileSync(targetPath, buffer);
+      }
 
       res.status(201).json({
         ok: true,
-        url: `/uploads/${safeFilename}`,
+        url,
         filename: safeFilename,
         size: buffer.length,
       });
-    } catch {
-      res.status(500).json({ error: 'Falha ao guardar imagem no servidor.' });
+    } catch (err) {
+      console.error('Falha no envio de imagem:', err instanceof Error ? err.message : 'desconhecido');
+      res.status(500).json({ error: 'Falha ao guardar a imagem.' });
     }
   });
 
@@ -1152,7 +1159,10 @@ async function startServer() {
             }))
         : [];
 
-      res.json({ ok: true, uploaded: uploadedFiles, builtIn: builtInFiles });
+      // Imagens novas no Cloudinary primeiro; as antigas continuam no disco.
+      const cloudFiles = await listImages().catch(() => []);
+
+      res.json({ ok: true, uploaded: [...cloudFiles, ...uploadedFiles], builtIn: builtInFiles });
     } catch {
       res.status(500).json({ error: 'Erro ao listar biblioteca de imagens.' });
     }
@@ -1170,11 +1180,12 @@ async function startServer() {
       res.status(400).json({ error: 'Caminho inválido.' });
       return;
     }
-    if (!fs.existsSync(targetPath)) {
+    if (fs.existsSync(targetPath)) {
+      fs.unlinkSync(targetPath);
+    } else if (!(isCloudinaryConfigured() && (await deleteImage(filename).catch(() => false)))) {
       res.status(404).json({ error: 'Imagem não encontrada.' });
       return;
     }
-    fs.unlinkSync(targetPath);
     res.json({ ok: true });
   });
 
