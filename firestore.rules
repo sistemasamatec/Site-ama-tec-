@@ -112,12 +112,19 @@ service cloud.firestore {
         data.title is string && data.title.size() >= 5 && data.title.size() <= 180 &&
         data.category in [
           'Dicas de manutenção',
+          'Problemas e soluções',
+          'Equipamentos domésticos',
+          'Equipamentos comerciais',
+          'Equipamentos industriais',
+          'Electricidade e instalações',
+          'Guias de utilização',
+          'Manutenção preventiva',
+          'Notícias e novidades tecnológicas',
           'Cuidados com electrodomésticos',
           'Problemas frequentes',
-          'Tecnologia',
-          'Informática',
-          'Equipamentos industriais',
           'Segurança eléctrica',
+          'Informática',
+          'Tecnologia',
           'Inovação',
           'Novidades Ama Tec'
         ] &&
