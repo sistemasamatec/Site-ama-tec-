@@ -98,7 +98,7 @@ const STATIC: Record<string, { title: string; description: string }> = {
   },
 };
 
-const NO_INDEX_PREFIXES = ['/gestao-amatec', '/gestão-amatec', '/gest%C3%A3o-amatec', '/admin', '/erp-admin', '/login', '/carreiras/acompanhar'];
+const NO_INDEX_PREFIXES = ['/gestao-amatec', '/gestão-amatec', '/gest%c3%a3o-amatec', '/admin', '/erp-admin', '/login', '/carreiras/acompanhar'];
 
 export function resolvePageMeta(
   rawPath: string,
