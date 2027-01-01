@@ -175,12 +175,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       {link.label}
                     </SmartLink>
                   ))}
-                  <SmartLink
-                    to="/admin"
-                    className="px-3 py-2.5 rounded-lg text-sm font-semibold text-[#123E68] hover:bg-[#F5F8FB]"
-                  >
-                    {isAdmin ? 'Painel Admin (Activo)' : 'Login Admin'}
-                  </SmartLink>
+                  {isAdmin && (
+                    <SmartLink
+                      to="/gestao-amatec"
+                      className="px-3 py-2.5 rounded-lg text-sm font-semibold text-[#123E68] hover:bg-[#F5F8FB]"
+                    >
+                      {isAdmin ? 'Painel Admin (Activo)' : 'Login Admin'}
+                    </SmartLink>
+                  )}
                 </div>
               </div>
 
@@ -232,13 +234,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
               Assistência técnica de equipamento electrónico — reparação, manutenção e instalação para particulares e empresas em Angola.
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-4">
-              <SmartLink
-                to="/admin"
-                className="hit-slop inline-flex items-center gap-1.5 text-xs text-[#F2B84B] hover:text-white font-semibold transition-colors"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                {isAdmin ? 'Painel Admin ERP (Activo)' : 'Login Admin / Controlo do Site'}
-              </SmartLink>
+              {isAdmin && (
+                <SmartLink
+                  to="/gestao-amatec"
+                  className="hit-slop inline-flex items-center gap-1.5 text-xs text-[#F2B84B] hover:text-white font-semibold transition-colors"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {isAdmin ? 'Painel Admin ERP (Activo)' : 'Login Admin / Controlo do Site'}
+                </SmartLink>
+              )}
               <button
                 type="button"
                 onClick={() => openCommandMenu(true)}

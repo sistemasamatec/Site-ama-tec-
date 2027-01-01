@@ -112,11 +112,8 @@ async function runVerification() {
     '/carreiras/candidatura',
     '/carreiras/candidatura/:slug',
     '/carreiras/acompanhar',
-    '/erp-admin',
-    '/admin',
-    '/admin/login',
-    '/login-admin',
-    '/login',
+    '/gestao-amatec',
+    '/gestão-amatec',
   ];
   for (const route of requiredRoutes) {
     assert.ok(appSource.includes(`path="${route}"`), `Rota em falta em App.tsx: ${route}`);

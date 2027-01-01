@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, MessageCircle, CalendarCheck, ShieldCheck } from 'lucide-react';
+import { ExternalLink, MessageCircle, CalendarCheck } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { useAppContext } from '../context/AppContext';
 import { safeExternalHref } from '../lib/mediaHelpers';
@@ -93,15 +93,6 @@ export function ClientPortalPage() {
             </a>
           </div>
 
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-center">
-            <Link
-              to="/admin"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#0B1F3A]"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>É administrador do site? Entrar na Gestão de Conteúdos</span>
-            </Link>
-          </div>
         </div>
       </section>
     </>

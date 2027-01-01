@@ -108,21 +108,18 @@ export function CommandMenu() {
           window.location.href = whatsappHref;
         },
       },
-      {
-        id: 'act-admin',
-        group: 'Acções Rápidas',
-        label: isAdmin ? 'Abrir Painel ERP Admin' : 'Login Admin / Controlo do Site',
-        subtitle: 'Gestão de pedidos, ordens de serviço e conteúdos',
-        keywords: 'admin erp login painel gestao logotipo',
-        to: '/admin',
-        icon: 'admin',
-      },
     ];
+
+    if (isAdmin) {
+      actions.push(
+        { id: 'act-admin', group: 'Acções Rápidas', label: 'Abrir Painel ERP Admin', subtitle: 'Gestão de pedidos, ordens de serviço e conteúdos', keywords: 'admin erp painel gestao logotipo', to: '/gestao-amatec', icon: 'admin' },
+        { id: 'pg-ads-studio', group: 'Acções Rápidas', label: 'Criador de Anúncios (Admin)', subtitle: 'Gerar cartazes 4:5, 1:1, 9:16 e 16:9 para redes sociais', keywords: 'criar anuncio redes sociais instagram facebook whatsapp cartaz', to: '/gestao-amatec?aba=promotions', icon: 'admin' },
+      );
+    }
 
     const pages: CommandItem[] = [
       { id: 'pg-home', group: 'Páginas', label: 'Página Inicial', subtitle: 'Visão geral Ama Tec Luanda', keywords: 'inicio home principal', to: '/', icon: 'page' },
       { id: 'pg-promos', group: 'Páginas', label: 'Promoções & Campanhas', subtitle: 'Anúncios activos e cartazes oficiais da Ama Tec', keywords: 'promocoes campanhas anuncios cartaz banner destaque desconto', to: '/#promocoes', icon: 'page' },
-      { id: 'pg-ads-studio', group: 'Acções Rápidas', label: 'Criador de Anúncios (Admin)', subtitle: 'Gerar cartazes 4:5, 1:1, 9:16 e 16:9 para redes sociais', keywords: 'criar anuncio redes sociais instagram facebook whatsapp cartaz', to: '/admin?aba=promotions', icon: 'admin' },
       { id: 'pg-about', group: 'Páginas', label: 'Sobre Nós', subtitle: 'Identidade institucional e valores técnicos', keywords: 'sobre empresa historia nif', to: '/sobre-nos', icon: 'page' },
       { id: 'pg-how', group: 'Páginas', label: 'Como Funciona', subtitle: 'Fluxo de diagnóstico, orçamento e reparação', keywords: 'processo fluxo garantia etapas', to: '/como-funciona', icon: 'page' },
       { id: 'pg-portfolio', group: 'Páginas', label: 'Portfólio & Galeria', subtitle: 'Intervenções documentadas em fotos e vídeos', keywords: 'portfolio galeria fotos trabalhos casos antes depois', to: '/portfolio', icon: 'page' },

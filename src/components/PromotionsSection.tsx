@@ -80,7 +80,7 @@ export function PromotionsSection() {
           <div className="flex flex-wrap items-center gap-3">
             {isAdmin && (
               <Link
-                to="/admin?aba=promotions"
+                to="/gestao-amatec?aba=promotions"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#123E68] transition-colors whitespace-nowrap"
               >
                 Criar anúncio / Gerir

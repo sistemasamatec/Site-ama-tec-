@@ -293,23 +293,25 @@ export function GlassNavbar({ mobileMenuOpen, onToggleMobileMenu }: GlassNavbarP
                     <User className="w-4 h-4" strokeWidth={1.85} />
                   </SmartLink>
 
-                  <SmartLink
-                    to="/admin"
-                    onPointerEnter={() => setHoveredNav(null)}
-                    aria-label={isAdmin ? 'Painel Admin (Activo)' : 'Login Administrativo'}
-                    title={isAdmin ? 'Painel Admin (Activo)' : 'Login Administrativo'}
-                    aria-current={location.pathname === '/admin' ? 'page' : undefined}
-                    className={`hit-slop w-9 h-9 rounded-full inline-flex items-center justify-center transition-colors ${
-                      isAdmin
-                        ? 'bg-[#F2B84B]/30 text-[#0B1F3A] ring-1 ring-[#F2B84B]'
-                        : 'text-[#0B1F3A] hover:bg-white/70'
-                    }`}
-                  >
-                    <ShieldCheck
-                      className={`w-4 h-4 ${isAdmin ? 'text-[#0B1F3A]' : ''}`}
-                      strokeWidth={1.85}
-                    />
-                  </SmartLink>
+                  {isAdmin && (
+                    <SmartLink
+                      to="/gestao-amatec"
+                      onPointerEnter={() => setHoveredNav(null)}
+                      aria-label={isAdmin ? 'Painel Admin (Activo)' : 'Login Administrativo'}
+                      title={isAdmin ? 'Painel Admin (Activo)' : 'Login Administrativo'}
+                      aria-current={location.pathname === '/gestao-amatec' ? 'page' : undefined}
+                      className={`hit-slop w-9 h-9 rounded-full inline-flex items-center justify-center transition-colors ${
+                        isAdmin
+                          ? 'bg-[#F2B84B]/30 text-[#0B1F3A] ring-1 ring-[#F2B84B]'
+                          : 'text-[#0B1F3A] hover:bg-white/70'
+                      }`}
+                    >
+                      <ShieldCheck
+                        className={`w-4 h-4 ${isAdmin ? 'text-[#0B1F3A]' : ''}`}
+                        strokeWidth={1.85}
+                      />
+                    </SmartLink>
+                  )}
 
                   <SmartLink
                     to="/agendamento"

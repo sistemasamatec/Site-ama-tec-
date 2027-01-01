@@ -128,11 +128,8 @@ export default function App() {
                     <Route path="/carreiras/candidatura" element={<CareersApplyPage />} />
                     <Route path="/carreiras/candidatura/:slug" element={<CareersApplyPage />} />
                     <Route path="/carreiras/acompanhar" element={<CareersTrackPage />} />
-                    <Route path="/erp-admin" element={<Navigate to="/admin" replace />} />
-                    <Route path="/admin" element={<ErpAdminPage />} />
-                    <Route path="/admin/login" element={<ErpAdminPage />} />
-                    <Route path="/login-admin" element={<Navigate to="/admin" replace />} />
-                    <Route path="/login" element={<Navigate to="/admin" replace />} />
+                    <Route path="/gestao-amatec" element={<ErpAdminPage />} />
+                    <Route path="/gestão-amatec" element={<ErpAdminPage />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Routes>
                 </Suspense>

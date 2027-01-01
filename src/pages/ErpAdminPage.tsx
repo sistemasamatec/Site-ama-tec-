@@ -1488,7 +1488,7 @@ export function ErpAdminPage() {
         <SEOHead
           title="Login Admin — Gestão do Site & Conteúdos | Ama Tec"
           description="Página de login administrativo da Ama Tec para gestão do site, mensagens de contacto, portfólio, vídeos, blog e configurações."
-          path="/admin"
+          path="/gestao-amatec"
         />
         <div className="max-w-[540px] mx-auto px-4 py-16 sm:py-20">
           <div className="bg-white border border-slate-200 rounded-2xl p-8 space-y-6">
@@ -1549,7 +1549,7 @@ export function ErpAdminPage() {
         <SEOHead
           title="Acesso Administrativo Restrito | Ama Tec"
           description="Área restrita à administração da Ama Tec."
-          path="/admin"
+          path="/gestao-amatec"
         />
         <div className="max-w-[560px] mx-auto px-4 py-20">
           <div className="bg-white border border-red-200 rounded-2xl p-8 text-center space-y-5">
@@ -1603,7 +1603,7 @@ export function ErpAdminPage() {
       <SEOHead
         title="Painel Administrativo — Gestão do Site & CMS | Ama Tec"
         description="Consola administrativa central para gerir o site Ama Tec, mensagens de contacto, conteúdos e configurações."
-        path="/admin"
+        path="/gestao-amatec"
       />
 
       <section className="bg-[#0B1F3A] text-white py-8">
