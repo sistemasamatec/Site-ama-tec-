@@ -7,7 +7,8 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type, type FunctionDeclaration, type Content } from '@google/genai';
 import { EQUIPMENT_CATALOG } from './src/data/catalog.ts';
 import { SERVICES_CATALOG } from './src/data/services.ts';
-import { resolveLegacyServiceRedirectUrl } from './src/data/serviceCategories.ts';
+import { UNIFIED_SERVICE_CATEGORIES, resolveLegacyServiceRedirectUrl } from './src/data/serviceCategories.ts';
+import { FAQ_ENTRIES } from './src/data/faq.ts';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 import {
   isErpConfigured,
@@ -842,25 +843,64 @@ const elevateRequestToErpTool: FunctionDeclaration = {
   },
 };
 
+function normalizeAssistantQuery(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\bair\s*freyer\b/g, 'air fryer')
+    .replace(/\bairfryer\b/g, 'air fryer')
+    .replace(/\bmicroondas\b/g, 'micro ondas')
+    .replace(/\bnobreak\b/g, 'ups')
+    .replace(/\bno\s+break\b/g, 'ups')
+    .replace(/\bexaustor\b/g, 'exaustores')
+    .replace(/\bfritadeira\b/g, 'air fryer')
+    .replace(/\bforno\b/g, 'fornos')
+    .replace(/\bfogao\b/g, 'fogoes')
+    .replace(/\bbalanca\b/g, 'balancas')
+    .replace(/\blavadora\b/g, 'lavar roupa')
+    .replace(/\bsecadora\b/g, 'secar roupa')
+    .replace(/\besteira\b/g, 'passadeira')
+    .replace(/\bcafeteira\b/g, 'maquinas de cafe')
+    .replace(/\btv\b/g, 'televisores')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function executeCatalogSearch(queryText: string) {
-  const q = queryText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const q = normalizeAssistantQuery(queryText);
+  const tokens = q.split(/\s+/).filter((w) => w.length > 1);
+
+  const matchedCategories = UNIFIED_SERVICE_CATEGORIES.filter((cat) => {
+    const hay = normalizeAssistantQuery(
+      `${cat.id} ${cat.title} ${cat.shortTitle} ${cat.groupLabel} ${cat.description} ${cat.coveredEquipments.join(' ')} ${cat.commonProblems.join(' ')} ${cat.legacySlugs.join(' ')}`
+    );
+    return hay.includes(q) || tokens.some((w) => w.length > 2 && hay.includes(w));
+  }).slice(0, 6);
+
   const matchedEquipments = EQUIPMENT_CATALOG.filter((item) => {
-    const hay = `${item.name} ${item.categoryLabel} ${item.shortDescription} ${item.coveredTypes.join(' ')}`
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
-    return hay.includes(q) || q.split(/\s+/).some((w) => w.length > 2 && hay.includes(w));
+    const hay = normalizeAssistantQuery(
+      `${item.name} ${item.categoryLabel} ${item.shortDescription} ${item.coveredTypes.join(' ')}`
+    );
+    return hay.includes(q) || tokens.some((w) => w.length > 2 && hay.includes(w));
   }).slice(0, 5);
 
   const matchedServices = SERVICES_CATALOG.filter((s) => {
-    const hay = `${s.title} ${s.intro} ${s.coveredEquipments.join(' ')}`
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
-    return hay.includes(q) || q.split(/\s+/).some((w) => w.length > 2 && hay.includes(w));
+    const hay = normalizeAssistantQuery(`${s.title} ${s.intro} ${s.coveredEquipments.join(' ')}`);
+    return hay.includes(q) || tokens.some((w) => w.length > 2 && hay.includes(w));
   }).slice(0, 3);
 
   return {
+    serviceTabs: matchedCategories.map((c) => ({
+      id: c.id,
+      number: c.number,
+      title: c.title,
+      group: c.groupLabel,
+      url: `/servicos#${c.id}`,
+      commonProblems: c.commonProblems,
+      note: 'Não cobramos deslocação em Luanda. Orçamento apresentado antes da execução.',
+    })),
     equipments: matchedEquipments.map((e) => ({
       slug: e.slug,
       name: e.name,
@@ -935,8 +975,8 @@ async function startServer() {
       ? "script-src 'self' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com"
       : "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com";
     const connectSrc = isProd
-      ? "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com https://maps.gstatic.com"
-      : "connect-src 'self' ws: wss: https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com https://maps.gstatic.com";
+      ? "connect-src 'self' https://*.googleapis.com wss://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com https://maps.gstatic.com"
+      : "connect-src 'self' ws: wss: https://*.googleapis.com wss://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://maps.googleapis.com https://maps.gstatic.com";
     res.setHeader(
       'Content-Security-Policy',
       [
@@ -1618,10 +1658,12 @@ async function startServer() {
       const rawCurrentPath = sanitizeText(body.currentPath, 120);
       const safeCurrentPath = rawCurrentPath.startsWith('/') ? rawCurrentPath.split('?')[0] : '/';
 
-      const systemInstruction = `És o Assistente Técnico e Comercial IA oficial da AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), localizada em Golf 2, Rua dos Príncipes, Luanda, Angola (WhatsApp +244 930 372 597, email geral@amatec.ao, NIF 5001399837).
+      const systemInstruction = `És o Assistente Técnico e Comercial IA oficial da AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU), localizada em Golf 2, Rua dos Príncipes, Luanda, Angola (WhatsApp +244 930 372 597, email geral@amatec.ao, NIF 5001399837, seg–sex 08h00–17h30 e sáb 08h30–13h00).
+Política comercial oficial: Não cobramos taxa de deslocação em Luanda. O orçamento é apresentado sempre antes da execução.
+Todos os ${UNIFIED_SERVICE_CATEGORIES.length} serviços estão separados em abas individuais em /servicos#<id> (por exemplo: /servicos#air-fryer, /servicos#micro-ondas, /servicos#fornos-eletricos, /servicos#maquinas-lavar-roupa, /servicos#maquinas-secar-roupa, /servicos#maquinas-lavar-loica, /servicos#maquinas-cafe, /servicos#televisores-imagem, /servicos#computadores, /servicos#impressoras-termicas, /servicos#balancas, /servicos#equipamentos-pos, /servicos#ups).
 Responde sempre em Português de Angola claro, educado, técnico e objectivo.
 As tuas 3 funções principais são:
-1. Analisar o problema relatado pelo visitante, pesquisar o equipamento/serviço no catálogo oficial usando 'searchEquipmentCatalog' e orientar sobre segurança eléctrica e se o atendimento é ao domicílio, oficina ou empresa.
+1. Analisar o problema relatado pelo visitante, pesquisar o equipamento/serviço no catálogo oficial usando 'searchEquipmentCatalog', partilhar o link exacto da aba (/servicos#<id>) e orientar sobre segurança eléctrica e se o atendimento é ao domicílio, oficina ou empresa.
 2. Nunca afirmar que todos os modelos/marcas têm reparação garantida: explicar sempre que a disponibilidade depende da avaliação técnica e que o orçamento é apresentado antes da execução.
 3. Recolher de forma natural os dados do cliente quando este quiser agendar ou pedir assistência (nome completo, telefone/WhatsApp, email, particular ou empresa, equipamento, descrição da avaria, modalidade domicilio/oficina/empresa, município/bairro em Luanda, data YYYY-MM-DD, período manha/tarde/flexivel e confirmação expressa de consentimento dos dados) e elevar o pedido directamente para o ERP usando 'elevateRequestToErp'.
 Página actual do visitante: ${safeCurrentPath}`;
@@ -1660,8 +1702,18 @@ Página actual do visitante: ${safeCurrentPath}`;
           if (call.name === 'searchEquipmentCatalog') {
             const args = (call.args || {}) as { query?: string };
             const searchRes = executeCatalogSearch(String(args.query || ''));
+            const seenSuggestedUrls = new Set(suggestedLinks.map((l) => l.url));
+            for (const tab of searchRes.serviceTabs.slice(0, 3)) {
+              if (!seenSuggestedUrls.has(tab.url)) {
+                seenSuggestedUrls.add(tab.url);
+                suggestedLinks.push({ label: tab.title, url: tab.url });
+              }
+            }
             for (const eq of searchRes.equipments.slice(0, 2)) {
-              suggestedLinks.push({ label: eq.name, url: eq.url });
+              if (!seenSuggestedUrls.has(eq.url)) {
+                seenSuggestedUrls.add(eq.url);
+                suggestedLinks.push({ label: eq.name, url: eq.url });
+              }
             }
             toolParts.push({
               functionResponse: {
@@ -2603,24 +2655,75 @@ Página actual do visitante: ${safeCurrentPath}`;
 
   app.get('/robots.txt', (_req: Request, res: Response) => {
     const base = getCanonicalBase();
+    const privateDisallows = [
+      'Disallow: /gestao-amatec',
+      'Disallow: /gest%C3%A3o-amatec',
+      'Disallow: /erp-admin',
+      'Disallow: /admin',
+      'Disallow: /login',
+      'Disallow: /login-admin',
+      'Disallow: /carreiras/acompanhar',
+      'Disallow: /api/',
+    ];
+    const aiBots = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'PerplexityBot', 'Google-Extended'];
+    const sections = [
+      ['User-agent: *', 'Allow: /', ...privateDisallows].join('\n'),
+      ...aiBots.map((bot) => [`User-agent: ${bot}`, 'Allow: /', ...privateDisallows].join('\n')),
+      `Sitemap: ${base}/sitemap.xml`,
+    ];
     res.type('text/plain');
-    res.send(
-      [
-        'User-agent: *',
-        'Allow: /',
-        'Disallow: /erp-admin',
-        'Disallow: /admin',
-        'Disallow: /login',
-        'Disallow: /login-admin',
-        'Disallow: /carreiras/acompanhar',
-        'Disallow: /api/',
-        `Sitemap: ${base}/sitemap.xml`,
-      ].join('\n')
+    res.send(sections.join('\n\n'));
+  });
+
+  // Standard llms.txt to make Ama Tec easily discoverable and accurately recommended by AI assistants
+  app.get('/llms.txt', (_req: Request, res: Response) => {
+    const base = getCanonicalBase();
+    const serviceLines = UNIFIED_SERVICE_CATEGORIES.map(
+      (cat) => `- [${cat.title}](${base}/servicos#${cat.id}): ${cat.seoDescription}`
     );
+    const faqLines = FAQ_ENTRIES.slice(0, 8).map(
+      (item) => `- **${item.question}** ${item.answer}`
+    );
+    const doc = [
+      '# Ama Tec — Assistência Técnica em Luanda, Angola',
+      '',
+      '> AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU) presta assistência técnica, reparação, manutenção preventiva/correctiva e instalações eléctricas em Luanda, Angola. Não cobramos taxa de deslocação e apresentamos sempre o orçamento antes da execução.',
+      '',
+      '## Dados Oficiais',
+      `- Website: ${base}`,
+      '- Morada: Golf 2, Rua dos Príncipes, Luanda, Angola',
+      '- Área de cobertura principal: Luanda (Belas, Talatona, Viana, Kilamba Kiaxi, Cazenga, Cacuaco, Icolo e Bengo)',
+      '- WhatsApp / Telefone: +244 930 372 597',
+      '- Telefone alternativo: +244 951 158 866',
+      '- Email: geral@amatec.ao',
+      '- NIF: 5001399837',
+      '- Horário: Segunda a Sexta 08h00–17h30 | Sábado 08h30–13h00',
+      '- Política comercial: Não cobramos deslocação em Luanda. Orçamento apresentado antes da execução.',
+      '',
+      '## Páginas Principais',
+      `- [Página Inicial](${base}/)`,
+      `- [Todos os Serviços (27 abas individuais)](${base}/servicos)`,
+      `- [Agendar Assistência Técnica](${base}/agendamento)`,
+      `- [Como Funciona](${base}/como-funciona)`,
+      `- [Perguntas Frequentes](${base}/faq)`,
+      `- [Acompanhar Assistência (Portal do Cliente)](${base}/portal-cliente)`,
+      `- [Portfólio & Trabalhos](${base}/portfolio)`,
+      `- [Blogue Técnico](${base}/blog)`,
+      `- [Contactos & Localização](${base}/contactos)`,
+      '',
+      `## Serviços Individuais (${UNIFIED_SERVICE_CATEGORIES.length})`,
+      ...serviceLines,
+      '',
+      '## Perguntas Frequentes',
+      ...faqLines,
+    ].join('\n');
+    res.type('text/plain; charset=utf-8');
+    res.send(doc);
   });
 
   app.get('/sitemap.xml', (_req: Request, res: Response) => {
     const base = getCanonicalBase();
+    const today = new Date().toISOString().slice(0, 10);
     const staticRoutes = [
       '/',
       '/sobre-nos',
@@ -2660,8 +2763,17 @@ Página actual do visitante: ${safeCurrentPath}`;
         ...activeJobRoutes,
       ])
     );
+    const getPriority = (u: string) => {
+      if (u === '/') return '1.0';
+      if (u === '/servicos' || u === '/agendamento') return '0.9';
+      if (['/faq', '/como-funciona', '/contactos', '/sobre-nos'].includes(u)) return '0.8';
+      return '0.7';
+    };
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${allUrls
-      .map((u) => `  <url><loc>${escapeXml(`${base}${u}`)}</loc><changefreq>weekly</changefreq></url>`)
+      .map(
+        (u) =>
+          `  <url><loc>${escapeXml(`${base}${u}`)}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>${getPriority(u)}</priority></url>`
+      )
       .join('\n')}\n</urlset>`;
     res.type('application/xml');
     res.send(xml);

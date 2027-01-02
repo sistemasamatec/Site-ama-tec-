@@ -107,7 +107,7 @@ function drawCoverImage(
     sx = (img.naturalWidth - sw) / 2;
   } else {
     sh = img.naturalWidth / boxRatio;
-    sy = (img.naturalHeight - sh) / 2;
+    sy = Math.round((img.naturalHeight - sh) * 0.12);
   }
   ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
@@ -263,7 +263,7 @@ export function AdminPromotionsTab({
     ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, W, H);
 
-    const isWide = adFormat === '16:9';
+    const isWide = adFormat === '16:9' || adFormat === '16:10';
     const pad = Math.round(Math.min(W, H) * 0.055);
     const footerH = isWide ? 82 : Math.round(H * 0.105);
 
@@ -717,7 +717,7 @@ export function AdminPromotionsTab({
             <span>Promoções & Criador de Anúncios para Redes Sociais</span>
           </h2>
           <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
-            Crie artes prontas para Instagram, Facebook, WhatsApp Status e LinkedIn nos tamanhos exactos (4:5, 1:1, 9:16, 16:9), exporte em PNG/JPG com legenda pronta e publique directamente na secção <strong>Promoções</strong> do site.
+            Crie artes prontas para Instagram, Facebook, WhatsApp Status, LinkedIn e site nos tamanhos exactos (4:5, 1:1, 9:16, 16:9, 16:10), exporte em PNG/JPG com legenda pronta e publique directamente na secção <strong>Promoções</strong> do site.
           </p>
         </div>
 

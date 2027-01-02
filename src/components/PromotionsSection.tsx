@@ -113,6 +113,8 @@ export function PromotionsSection() {
               ? promo.imageUrl
               : '/src/assets/images/hero_amatec_lab_1796190587336.jpg';
             const isSingle = activePromotions.length === 1;
+            const isWide = promo.format === '16:9' || promo.format === '16:10';
+            const useSplitPoster = promo.format === '16:10' && promo.imageFit !== 'cover';
             const fitClass = promo.imageFit === 'cover' ? 'object-cover' : 'object-contain';
 
             return (
@@ -123,28 +125,91 @@ export function PromotionsSection() {
                 }`}
               >
                 <div
-                  className={`relative bg-[#0B1F3A] overflow-hidden ${
+                  className={`relative bg-[#0B1F3A] overflow-hidden flex flex-col ${
                     isSingle
-                      ? 'lg:col-span-5 aspect-[4/5] max-h-[600px] w-full'
-                      : `${meta.aspectClass} max-h-[460px] w-full`
+                      ? isWide
+                        ? `lg:col-span-6 w-full`
+                        : 'lg:col-span-5 w-full'
+                      : 'w-full'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => setLightboxItem(promo)}
                     aria-label={`Ampliar cartaz: ${promo.title}`}
-                    className="group flex flex-col w-full h-full cursor-zoom-in text-left"
+                    className="group flex flex-col w-full cursor-zoom-in text-left"
                   >
-                    <div className="relative flex-1 w-full min-h-0 bg-[#0B1F3A]">
-                      <SkeletonImage
-                        wrapperClassName="w-full h-full bg-[#0B1F3A]"
-                        src={promoImg}
-                        fallbackSrc="/src/assets/images/hero_amatec_lab_1796190587336.jpg"
-                        fallbackTitle={promo.title}
-                        alt={promo.title}
-                        smartFit={false}
-                        className={`w-full h-full ${fitClass} transition-transform duration-200 group-hover:scale-[1.015]`}
-                      />
+                    <div
+                      className={`relative w-full overflow-hidden bg-[#0B1F3A] ${
+                        isSingle
+                          ? isWide
+                            ? `${meta.aspectClass}`
+                            : 'aspect-[4/5] max-h-[560px]'
+                          : `${meta.aspectClass} max-h-[420px]`
+                      }`}
+                    >
+                      {useSplitPoster ? (
+                        <div className="w-full h-full flex bg-[#0B1F3A] relative">
+                          {/* Painel editorial Ama Tec (54%) */}
+                          <div className="relative z-10 w-[54%] h-full flex flex-col justify-between p-3.5 sm:p-5 md:p-6 bg-[#0B1F3A]">
+                            <div className="space-y-1 sm:space-y-1.5">
+                              <p className="text-[10px] sm:text-xs font-extrabold tracking-[0.14em] text-[#F2B84B] uppercase">
+                                Ama Tec
+                              </p>
+                              {promo.badge && (
+                                <p className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300 truncate">
+                                  {promo.badge}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="space-y-1.5 sm:space-y-2.5 my-auto py-1">
+                              <h4 className="font-display font-extrabold text-white text-base sm:text-xl md:text-[1.45rem] leading-[1.06] tracking-tight">
+                                {promo.title}
+                              </h4>
+                              <p className="text-[10px] sm:text-xs text-slate-300 leading-snug line-clamp-3">
+                                Orçamento antes da execução. Sem taxa de deslocação em Luanda.
+                              </p>
+                            </div>
+
+                            <div className="pt-2 border-t border-white/15 flex flex-col gap-0.5">
+                              <span className="text-[10px] sm:text-xs font-bold text-[#F2B84B] tabular-nums">
+                                {settings.whatsappNumber}
+                              </span>
+                              <span className="text-[9px] sm:text-[10px] text-slate-300 truncate">
+                                amatec.ao · Luanda
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Fotografia real (46% — rácio ~0.736 vs 0.75 da foto 3:4) */}
+                          <div className="relative w-[46%] h-full overflow-hidden bg-[#061830]">
+                            <SkeletonImage
+                              wrapperClassName="w-full h-full bg-[#061830]"
+                              src={promoImg}
+                              fallbackSrc="/src/assets/images/hero_amatec_lab_1796190587336.jpg"
+                              fallbackTitle={promo.title}
+                              alt={promo.title}
+                              smartFit={false}
+                              className="w-full h-full object-cover object-top transition-transform duration-200 group-hover:scale-[1.02]"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-y-0 left-0 w-10 sm:w-14 bg-gradient-to-r from-[#0B1F3A] to-transparent"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <SkeletonImage
+                          wrapperClassName="w-full h-full bg-[#0B1F3A]"
+                          src={promoImg}
+                          fallbackSrc="/src/assets/images/hero_amatec_lab_1796190587336.jpg"
+                          fallbackTitle={promo.title}
+                          alt={promo.title}
+                          smartFit={false}
+                          className={`w-full h-full ${fitClass} transition-transform duration-200 group-hover:scale-[1.015]`}
+                        />
+                      )}
                     </div>
                     <span className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#061830] text-slate-200 text-[11px] font-semibold border-t border-white/10 group-hover:bg-[#0B1F3A] group-hover:text-white transition-colors">
                       <Maximize2 className="w-3.5 h-3.5" />
@@ -155,7 +220,7 @@ export function PromotionsSection() {
 
                 <div
                   className={`p-6 sm:p-8 flex flex-col justify-between gap-6 ${
-                    isSingle ? 'lg:col-span-7' : 'flex-1'
+                    isSingle ? (isWide ? 'lg:col-span-6' : 'lg:col-span-7') : 'flex-1'
                   }`}
                 >
                   <div className="space-y-3">
@@ -277,7 +342,11 @@ export function PromotionsSection() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ duration: 0.16 }}
-              className="relative z-10 max-w-2xl w-full max-h-[90vh] bg-[#0B1F3A] rounded-2xl overflow-hidden border border-white/15 shadow-2xl flex flex-col"
+              className={`relative z-10 ${
+                lightboxItem.format === '16:10' && lightboxItem.imageFit !== 'cover'
+                  ? 'max-w-4xl'
+                  : 'max-w-2xl'
+              } w-full max-h-[90vh] bg-[#0B1F3A] rounded-2xl overflow-hidden border border-white/15 shadow-2xl flex flex-col`}
             >
               <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 text-white">
                 <p className="text-sm font-semibold truncate">{lightboxItem.title}</p>
@@ -291,11 +360,59 @@ export function PromotionsSection() {
                 </button>
               </div>
               <div className="p-3 overflow-auto flex items-center justify-center bg-[#061830]">
-                <img
-                  src={lightboxItem.imageUrl}
-                  alt={lightboxItem.title}
-                  className="max-h-[78vh] w-auto object-contain rounded-lg"
-                />
+                {lightboxItem.format === '16:10' && lightboxItem.imageFit !== 'cover' ? (
+                  <div className="w-full aspect-[16/10] max-h-[76vh] flex bg-[#0B1F3A] rounded-xl overflow-hidden border border-white/10 relative">
+                    <div className="relative z-10 w-[54%] h-full flex flex-col justify-between p-5 sm:p-8 md:p-10 bg-[#0B1F3A]">
+                      <div className="space-y-1.5">
+                        <p className="text-xs sm:text-sm font-extrabold tracking-[0.16em] text-[#F2B84B] uppercase">
+                          Ama Tec
+                        </p>
+                        {lightboxItem.badge && (
+                          <p className="text-[10px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-slate-300">
+                            {lightboxItem.badge}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 sm:space-y-4 my-auto">
+                        <h4 className="font-display font-extrabold text-white text-xl sm:text-3xl md:text-4xl leading-[1.04] tracking-tight">
+                          {lightboxItem.title}
+                        </h4>
+                        <p className="text-xs sm:text-sm md:text-base text-slate-300 leading-relaxed max-w-md line-clamp-4">
+                          {lightboxItem.subtitle ||
+                            'Orçamento apresentado antes da execução. Sem taxa de deslocação em Luanda.'}
+                        </p>
+                      </div>
+
+                      <div className="pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs sm:text-base font-bold text-[#F2B84B] tabular-nums">
+                          {settings.whatsappNumber}
+                        </span>
+                        <span className="text-[10px] sm:text-xs text-slate-300">
+                          amatec.ao · Luanda · 1200×750
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="relative w-[46%] h-full overflow-hidden bg-[#061830]">
+                      <img
+                        src={lightboxItem.imageUrl}
+                        alt={lightboxItem.title}
+                        className="w-full h-full object-cover object-top"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-0 w-16 sm:w-20 bg-gradient-to-r from-[#0B1F3A] to-transparent"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <img
+                    src={lightboxItem.imageUrl}
+                    alt={lightboxItem.title}
+                    className="max-h-[78vh] w-auto object-contain rounded-lg"
+                  />
+                )}
               </div>
             </motion.div>
           </div>

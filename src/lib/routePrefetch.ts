@@ -26,6 +26,8 @@ const routeLoaders: Array<{ match: (path: string) => boolean; load: RouteLoader 
   { match: (p) => p === '/carreiras/acompanhar', load: () => import('../pages/careers/CareersTrackPage') },
   {
     match: (p) =>
+      p.startsWith('/gestao-amatec') ||
+      p.startsWith('/gestão-amatec') ||
       p.startsWith('/admin') ||
       p.startsWith('/erp-admin') ||
       p === '/login-admin' ||

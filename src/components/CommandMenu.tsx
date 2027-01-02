@@ -37,6 +37,19 @@ function normalizeSearch(s: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\bair\s*freyer\b/g, 'air fryer')
+    .replace(/\bairfryer\b/g, 'air fryer')
+    .replace(/\bmicroondas\b/g, 'micro ondas')
+    .replace(/\bnobreak\b/g, 'ups')
+    .replace(/\bno\s+break\b/g, 'ups')
+    .replace(/\bfritadeira\b/g, 'air fryer')
+    .replace(/\bcafeteira\b/g, 'maquinas de cafe')
+    .replace(/\blavadora\b/g, 'lavar roupa')
+    .replace(/\bsecadora\b/g, 'secar roupa')
+    .replace(/\besteira\b/g, 'passadeira')
+    .replace(/\btv\b/g, 'televisores')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -112,8 +125,8 @@ export function CommandMenu() {
 
     if (isAdmin) {
       actions.push(
-        { id: 'act-admin', group: 'Acções Rápidas', label: 'Abrir Painel ERP Admin', subtitle: 'Gestão de pedidos, ordens de serviço e conteúdos', keywords: 'admin erp painel gestao logotipo', to: '/gestao-amatec', icon: 'admin' },
-        { id: 'pg-ads-studio', group: 'Acções Rápidas', label: 'Criador de Anúncios (Admin)', subtitle: 'Gerar cartazes 4:5, 1:1, 9:16 e 16:9 para redes sociais', keywords: 'criar anuncio redes sociais instagram facebook whatsapp cartaz', to: '/gestao-amatec?aba=promotions', icon: 'admin' },
+        { id: 'act-admin', group: 'Acções Rápidas', label: 'Abrir Painel ERP Admin', subtitle: 'Gestão de pedidos, ordens de serviço e conteúdos', keywords: 'admin administrador erp painel gestao gestao-amatec /gestao-amatec logotipo', to: '/gestao-amatec', icon: 'admin' },
+        { id: 'pg-ads-studio', group: 'Acções Rápidas', label: 'Criador de Anúncios (Admin)', subtitle: 'Gerar cartazes 4:5, 1:1, 9:16, 16:9 e 16:10', keywords: 'criar anuncio redes sociais instagram facebook whatsapp cartaz 16:10 air fryer', to: '/gestao-amatec?aba=promotions', icon: 'admin' },
       );
     }
 
@@ -176,14 +189,92 @@ export function CommandMenu() {
         (it) => it.group === 'Acções Rápidas' || it.group === 'Páginas' || it.group === 'Serviços'
       ).slice(0, 14);
     }
-    const tokens = q.split(/\s+/).filter(Boolean);
-    return allItems
+
+    const cleanedQ = q
+      .replace(/^\/+/, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/[.,!?;:]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const cleanedTokens = cleanedQ.split(/\s+/).filter(Boolean);
+    const adminPhrases = [
+      'adm',
+      'admin',
+      'administracao',
+      'administrador',
+      'administrativo',
+      'gestao',
+      'gestao amatec',
+      'gestao ama tec',
+      'painel',
+      'erp',
+      'cms',
+      'login',
+    ];
+    const adminCoreWords = new Set([
+      'adm',
+      'admin',
+      'administracao',
+      'administrador',
+      'administrativo',
+      'gestao',
+      'painel',
+      'erp',
+      'cms',
+      'login',
+    ]);
+    const isDirectAdminQuery =
+      cleanedQ.length >= 3 &&
+      (adminPhrases.some((phrase) => cleanedQ === phrase || cleanedQ.startsWith(`${phrase} `)) ||
+        cleanedTokens.some((t) => adminCoreWords.has(t)));
+
+    const tokens = cleanedTokens.length > 0 ? cleanedTokens : q.split(/\s+/).filter(Boolean);
+    const seenUrls = new Set<string>();
+    const rankedMatches = allItems
+      .map((it) => {
+        const labelNorm = normalizeSearch(it.label);
+        const subtitleNorm = normalizeSearch(it.subtitle);
+        const kwNorm = normalizeSearch(it.keywords);
+        const groupNorm = normalizeSearch(it.group);
+        const hay = `${labelNorm} ${subtitleNorm} ${kwNorm} ${groupNorm}`;
+        if (!tokens.every((t) => hay.includes(t))) return null;
+
+        let score = 0;
+        if (labelNorm === cleanedQ) score += 100;
+        else if (labelNorm.includes(cleanedQ)) score += 60;
+        else if (kwNorm.includes(cleanedQ)) score += 30;
+        if (tokens.every((t) => labelNorm.includes(t))) score += 25;
+        if (it.group === 'Serviços') score += 15;
+        if (it.group === 'Acções Rápidas') score += 10;
+        if (it.group === 'Páginas') score += 8;
+        return { it, score };
+      })
+      .filter((entry): entry is { it: CommandItem; score: number } => entry !== null)
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.it)
       .filter((it) => {
-        const hay = normalizeSearch(`${it.label} ${it.subtitle} ${it.keywords} ${it.group}`);
-        return tokens.every((t) => hay.includes(t));
+        if (!it.to) return true;
+        if (seenUrls.has(it.to)) return false;
+        seenUrls.add(it.to);
+        return true;
       })
       .slice(0, 20);
-  }, [allItems, queryText]);
+
+    if (!isAdmin && isDirectAdminQuery) {
+      const hiddenAdminItem: CommandItem = {
+        id: 'hidden-admin-login',
+        group: 'Acções Rápidas',
+        label: 'Login Administrativo — Ama Tec',
+        subtitle: 'Acesso reservado à gestão do site (/gestao-amatec)',
+        keywords: 'adm admin administrador gestao gestao-amatec /gestao-amatec login painel erp cms',
+        to: '/gestao-amatec',
+        icon: 'admin',
+      };
+      return [hiddenAdminItem, ...rankedMatches].slice(0, 20);
+    }
+
+    return rankedMatches;
+  }, [allItems, queryText, isAdmin]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -332,7 +423,7 @@ export function CommandMenu() {
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-start justify-center sm:pt-[10vh] px-0 sm:px-4"
+          className="fixed inset-0 z-50 flex items-start justify-center pt-12 sm:pt-[10vh] px-3 sm:px-4"
           role="dialog"
           aria-modal="true"
           aria-label="Pesquisa rápida e comandos Ama Tec"
@@ -347,30 +438,22 @@ export function CommandMenu() {
           />
 
           <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            initial={{ opacity: 0, y: -12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 28, scale: 0.98 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.8 }}
-            drag="y"
-            dragConstraints={{ top: 0, bottom: 260 }}
-            dragElastic={{ top: 0.05, bottom: 0.35 }}
-            onDragEnd={(_e, info) => {
-              if (info.offset.y > 90 || info.velocity.y > 420) {
-                setOpen(false);
-              }
-            }}
-            className="relative z-10 w-full sm:max-w-xl bg-white border border-slate-200 rounded-t-2xl sm:squircle-xl shadow-2xl overflow-hidden pb-safe sm:pb-0"
+            className="relative z-10 w-full sm:max-w-xl bg-white border border-slate-200 rounded-2xl sm:squircle-xl shadow-2xl overflow-hidden"
           >
-            {/* Mobile swipe-to-dismiss handle */}
-            <div className="sm:hidden flex justify-center pt-2.5 pb-1">
-              <div className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
-            </div>
-
             <div className="flex items-center gap-2.5 px-4 py-3 border-b border-slate-200">
               <Search className="w-4 h-4 text-slate-400 shrink-0" />
               <input
                 ref={inputRef}
-                type="text"
+                type="search"
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
                 value={queryText}
                 onChange={(e) => {
                   setQueryText(e.target.value);

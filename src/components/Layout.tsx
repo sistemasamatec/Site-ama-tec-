@@ -272,12 +272,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 Serviços
               </SmartLink>
             </h3>
-            <ul className="space-y-2 text-xs text-slate-300">
+            <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-slate-300">
               {UNIFIED_SERVICE_CATEGORIES.map((cat) => (
-                <li key={cat.id}>
+                <li key={cat.id} className="min-w-0">
                   <SmartLink
                     to={`/servicos#${cat.id}`}
-                    className="hit-slop hover:text-[#F2B84B] transition-colors"
+                    className="hit-slop hover:text-[#F2B84B] transition-colors block truncate"
+                    title={cat.title}
                   >
                     <span className="tabular-nums">{cat.number}.</span> {cat.shortTitle}
                   </SmartLink>

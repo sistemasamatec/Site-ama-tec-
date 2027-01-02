@@ -6,12 +6,16 @@ import { buildFaqPageJsonLd } from '../src/data/faq.ts';
 import { buildJobPostingJsonLd, isJobPubliclyActive } from '../src/data/careers.ts';
 import type { JobPostingRecord } from '../src/types/erp.ts';
 
+import { UNIFIED_SERVICE_CATEGORIES } from '../src/data/serviceCategories.ts';
+
 const LOCAL_BUSINESS_JSON_LD: Record<string, unknown> = {
   '@context': 'https://schema.org',
   '@type': ['LocalBusiness', 'ProfessionalService'],
   name: 'AMA TEC PRESTAÇÃO DE SERVIÇOS & COMÉRCIO GERAL (SU)',
   alternateName: 'Ama Tec',
   url: 'https://amatec.ao',
+  description:
+    'Assistência técnica de equipamentos eletrónicos em Luanda, Angola. Não cobramos taxa de deslocação e apresentamos orçamento antes da execução.',
   telephone: '+244930372597',
   email: 'geral@amatec.ao',
   taxID: '5001399837',
@@ -24,11 +28,51 @@ const LOCAL_BUSINESS_JSON_LD: Record<string, unknown> = {
     latitude: -8.8758,
     longitude: 13.2682,
   },
+  openingHoursSpecification: [
+    {
+      '@type': 'OpeningHoursSpecification',
+      dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      opens: '08:00',
+      closes: '17:30',
+    },
+    {
+      '@type': 'OpeningHoursSpecification',
+      dayOfWeek: ['Saturday'],
+      opens: '08:30',
+      closes: '13:00',
+    },
+  ],
   address: {
     '@type': 'PostalAddress',
     streetAddress: 'Golf 2, Rua dos Príncipes',
     addressLocality: 'Luanda',
     addressCountry: 'AO',
+  },
+  knowsAbout: [
+    'Assistência técnica em Luanda',
+    'Conserto de Air Fryer',
+    'Reparação de micro-ondas',
+    'Reparação de fornos eléctricos',
+    'Reparação de televisores Smart TV',
+    'Reparação de máquinas de café',
+    'Reparação de máquinas de lavar e secar roupa',
+    'Reparação de placas electrónicas',
+    'Reparação de computadores, impressoras, balanças, POS e UPS',
+    'Instalações eléctricas',
+    'Manutenção preventiva e correctiva',
+  ],
+  hasOfferCatalog: {
+    '@type': 'OfferCatalog',
+    name: 'Serviços Ama Tec Luanda',
+    itemListElement: UNIFIED_SERVICE_CATEGORIES.map((cat) => ({
+      '@type': 'Offer',
+      itemOffered: {
+        '@type': 'Service',
+        name: cat.title,
+        description: cat.seoDescription,
+        url: `https://amatec.ao/servicos#${cat.id}`,
+      },
+    })),
   },
 };
 
@@ -45,17 +89,17 @@ export interface PageMeta {
 
 const STATIC: Record<string, { title: string; description: string }> = {
   '/': {
-    title: 'Ama Tec — Assistência Técnica de Equipamentos Eletrónicos em Luanda',
+    title: 'Ama Tec — Assistência Técnica em Luanda',
     description:
-      'Assistência técnica de equipamentos eletrónicos, eletrodomésticos, informática e industriais em Luanda. Peça o seu agendamento online.',
+      'Assistência técnica em Luanda: Air Fryer, micro-ondas, fornos, TVs, máquinas de café e lavar, POS, UPS e electrónica. Não cobramos deslocação.',
   },
-  '/sobre-nos': { title: 'Sobre a Ama Tec | Assistência Técnica em Luanda', description: 'Conheça a Ama Tec, a sua assistência técnica de equipamentos eletrónicos em Luanda.' },
+  '/sobre-nos': { title: 'Sobre a Ama Tec | Assistência Técnica em Luanda', description: 'Conheça a Ama Tec, assistência técnica de equipamentos eletrónicos em Luanda desde 2019. Não cobramos deslocação.' },
   '/servicos': {
-    title: 'Serviços de Assistência Técnica em Luanda | Ama Tec',
+    title: '27 Serviços de Assistência Técnica em Luanda | Ama Tec',
     description:
-      'Reparação de televisores, máquinas de café, máquinas de lavar e secar, micro-ondas, fornos, exaustores, aspiradores, ginásio, electrónica, computadores, impressoras, UPS, instalações eléctricas e manutenção em Luanda.',
+      'Cada serviço com aba e link próprio em Luanda: Air Fryer, micro-ondas, fornos, fogões, indução, TVs, café, lavar e secar, loiça, exaustores, POS, balanças, UPS e mais.',
   },
-  '/equipamentos': { title: 'Serviços de Assistência Técnica em Luanda | Ama Tec', description: 'Todos os serviços e equipamentos reparados pela Ama Tec em Luanda numa única página.' },
+  '/equipamentos': { title: '27 Serviços de Assistência Técnica em Luanda | Ama Tec', description: 'Todos os serviços e equipamentos reparados pela Ama Tec em Luanda, separados em abas individuais com link próprio.' },
   '/agendamento': { title: 'Agendar Assistência Técnica | Ama Tec', description: 'Peça o seu agendamento de assistência técnica online. Resposta rápida da equipa Ama Tec.' },
   '/como-funciona': { title: 'Como Funciona | Ama Tec', description: 'Veja como funciona o atendimento da Ama Tec: pedido, diagnóstico, orçamento e reparação.' },
   '/portfolio': { title: 'Portfólio e Galeria | Ama Tec', description: 'Trabalhos e equipamentos reparados pela equipa Ama Tec.' },
@@ -262,6 +306,13 @@ export function injectPageMeta(html: string, meta: PageMeta, baseUrl: string): s
   out = out.replace(/(<meta\s+property="og:url"\s+content=")[^"]*(")/, `$1${esc(url)}$2`);
   if (meta.ogType) {
     out = out.replace(/(<meta\s+property="og:type"\s+content=")[^"]*(")/, `$1${esc(meta.ogType)}$2`);
+  }
+  out = out.replace(/<meta\s+property="og:(image|site_name|locale)"[^>]*>\s*/g, '');
+  out = out.replace(/<meta\s+name="twitter:(title|description|image)"[^>]*>\s*/g, '');
+  out = out.replace(/<link\s+rel="canonical"[^>]*>\s*/g, '');
+  if (meta.jsonLd) {
+    // Avoid duplicating the static LocalBusiness JSON-LD from index.html
+    out = out.replace(/<script\s+type="application\/ld\+json">[\s\S]*?<\/script>\s*/g, '');
   }
   const extra = [
     `<link rel="canonical" href="${esc(url)}" />`,

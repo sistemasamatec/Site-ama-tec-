@@ -420,7 +420,7 @@ export interface PublicCandidateStatusView {
   }[];
 }
 
-export type PromotionFormat = '4:5' | '1:1' | '9:16' | '16:9';
+export type PromotionFormat = '4:5' | '1:1' | '9:16' | '16:9' | '16:10';
 export type PromotionImageFit = 'contain' | 'cover';
 
 export interface PromotionItemRecord {

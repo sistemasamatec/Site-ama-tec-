@@ -46,7 +46,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
     category: 'Equipamentos',
     question: 'Que tipos de equipamentos a Ama Tec repara, mantém ou instala?',
     answer:
-      'Trabalhamos em quatro áreas: assistência doméstica (televisores, máquinas de lavar e secar, micro-ondas, fornos, fogões, placas de indução, máquinas de café, aspiradores), assistência comercial (restauração, computadores, impressoras térmicas, balanças electrónicas, POS), assistência industrial (lavandaria industrial, sistemas de comando, manutenção preventiva e correctiva) e instalações (instalações eléctricas e montagem de equipamentos).',
+      'Trabalhamos em quatro áreas com 27 serviços separados e link próprio: assistência doméstica (televisores, máquinas de lavar e secar roupa, lavar loiça, micro-ondas, fornos eléctricos, fritadeiras eléctricas Air Fryer, fogões, placas de indução, liquidificadores, ferros de engomar, exaustores, aspiradores e equipamentos de jardim), assistência comercial (máquinas de café, equipamentos de ginásio, computadores, impressoras térmicas, balanças electrónicas, terminais POS e UPS), assistência industrial (cozinha industrial, lavandaria industrial, máquinas de lavagem automóvel, placas electrónicas e manutenção preventiva/correctiva) e instalações eléctricas.',
   },
   {
     id: 'marcas-modelos',

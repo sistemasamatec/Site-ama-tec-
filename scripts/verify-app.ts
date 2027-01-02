@@ -55,8 +55,8 @@ async function runVerification() {
   }
   console.log('✓ Serviços verificados: 10 registos base ERP completos');
 
-  // 2b. Unified /servicos architecture (11 categories, unique photos, full legacy mapping)
-  assert.equal(UNIFIED_SERVICE_CATEGORIES.length, 11, `Esperadas 11 categorias unificadas, encontradas ${UNIFIED_SERVICE_CATEGORIES.length}`);
+  // 2b. Unified /servicos architecture (27 individual service tabs, unique photos, full legacy mapping)
+  assert.equal(UNIFIED_SERVICE_CATEGORIES.length, 27, `Esperadas 27 categorias individuais, encontradas ${UNIFIED_SERVICE_CATEGORIES.length}`);
   const seenCatIds = new Set<string>();
   const seenCatImages = new Set<string>();
   for (const cat of UNIFIED_SERVICE_CATEGORIES) {
@@ -82,7 +82,7 @@ async function runVerification() {
   for (const e of EQUIPMENT_CATALOG) {
     assert.ok(resolveLegacyServiceRedirectUrl(e.slug).startsWith('/servicos#'), `Equipamento legado sem mapeamento: ${e.slug}`);
   }
-  console.log('✓ Área unificada /servicos verificada: 11 categorias, 11 fotos únicas e 100% dos slugs legados mapeados');
+  console.log('✓ Área /servicos verificada: 27 abas individuais, 27 fotos únicas e 100% dos slugs legados mapeados');
 
   // 3. Route coverage in src/App.tsx
   const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
@@ -237,8 +237,14 @@ async function runVerification() {
     const redirectChecks: Array<[string, string]> = [
       ['/servicos/televisores', '/servicos#televisores-imagem'],
       ['/servicos/reparacao-electrodomesticos', '/servicos#manutencao-geral'],
+      ['/servicos/air-fryer', '/servicos#air-fryer'],
+      ['/servicos/micro-ondas', '/servicos#micro-ondas'],
+      ['/servicos/fornos-eletricos', '/servicos#fornos-eletricos'],
+      ['/servicos/maquinas-secar-roupa', '/servicos#maquinas-secar-roupa'],
+      ['/servicos/maquinas-lavar-loica', '/servicos#maquinas-lavar-loica'],
+      ['/servicos/ups', '/servicos#ups'],
       ['/equipamentos', '/servicos'],
-      ['/equipamentos/balancas', '/servicos#computadores-impressoras-ups'],
+      ['/equipamentos/balancas', '/servicos#balancas'],
     ];
     for (const [fromPath, expectedLocation] of redirectChecks) {
       const r = await fetch(`${baseUrl}${fromPath}`, { redirect: 'manual' });

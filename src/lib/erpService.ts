@@ -1299,7 +1299,7 @@ export async function recordSocialProofAuditLogAdmin(
   }
 }
 
-const VALID_PROMOTION_FORMATS: PromotionFormat[] = ['4:5', '1:1', '9:16', '16:9'];
+const VALID_PROMOTION_FORMATS: PromotionFormat[] = ['4:5', '1:1', '9:16', '16:9', '16:10'];
 const VALID_PROMOTION_FITS: PromotionImageFit[] = ['contain', 'cover'];
 
 function sanitizePromotionCtaUrl(raw?: string): string {

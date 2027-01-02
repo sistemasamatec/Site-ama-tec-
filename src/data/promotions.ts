@@ -40,6 +40,14 @@ export const PROMOTION_FORMATS: Array<{
     height: 675,
     aspectClass: 'aspect-[16/9]',
   },
+  {
+    id: '16:10',
+    label: 'Cartaz Serviço 16:10 (1200×750)',
+    network: 'Site, Serviços & Banner',
+    width: 1200,
+    height: 750,
+    aspectClass: 'aspect-[16/10]',
+  },
 ];
 
 export function getPromotionFormatMeta(format: PromotionFormat) {
@@ -47,6 +55,25 @@ export function getPromotionFormatMeta(format: PromotionFormat) {
 }
 
 export const DEFAULT_PROMOTIONS: PromotionItemRecord[] = [
+  {
+    id: 'campanha-air-fryer',
+    title: 'Conserto de Air Fryer',
+    subtitle:
+      'Assistência técnica para fritadeiras eléctricas em Luanda: resistências, termóstatos, sensores térmicos e placas electrónicas. Não cobramos deslocação — orçamento antes da execução.',
+    badge: 'Assistência Técnica',
+    imageUrl: '/assets/aistudio/IMG-20240822-WA0021_991418c0.jpg',
+    imageFit: 'contain',
+    format: '16:10',
+    serviceCategoryId: 'air-fryer',
+    ctaLabel: 'Pedir orçamento',
+    ctaUrl: '/agendamento?servico=reparacao-electrodomesticos&equipamento=air-fryer',
+    whatsappText:
+      'Olá Ama Tec, vi o cartaz de conserto de Air Fryer no site e gostaria de pedir um orçamento.',
+    adCaption:
+      '🔥 A sua Air Fryer não aquece, não liga ou desliga sozinha?\n\nNa Ama Tec reparamos fritadeiras eléctricas (Air Fryer) em Luanda:\n✅ Resistências, termóstatos e fusíveis térmicos\n✅ Placas electrónicas, painéis e temporizadores\n✅ Ventoinhas, cablagens e diagnóstico técnico rigoroso\n✅ Não cobramos deslocação em Luanda\n✅ Orçamento apresentado antes da execução\n\n📲 WhatsApp: +244 930 372 597\n🌐 Agende já: https://amatec.ao/servicos#air-fryer\n📍 Golf 2, Rua dos Príncipes, Luanda\n\n#AmaTec #Luanda #Angola #AirFryer #AssistenciaTecnica #Reparacao',
+    published: true,
+    isDefaultSource: true,
+  },
   {
     id: 'campanha-maquinas-cafe',
     title: 'Reparação e Manutenção de Máquinas de Café',

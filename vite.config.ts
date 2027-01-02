@@ -34,6 +34,7 @@ export default defineConfig(() => {
         output: {
           codeSplitting: {
             groups: [
+              { name: 'three', test: /node_modules[\\/]three[\\/]/, priority: 30 },
               { name: 'firebase', test: /node_modules[\\/](@firebase|firebase)[\\/]/, priority: 20 },
               { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/, priority: 10 },
             ],

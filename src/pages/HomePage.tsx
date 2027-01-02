@@ -1,19 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import {
-  ArrowRight,
-  Phone,
-  Mail,
-  MapPin,
-  Clock,
-  Check,
-} from 'lucide-react';
+import { ArrowDown, ArrowRight, Check, Clock, Mail, MapPin, Phone } from 'lucide-react';
 import { SEOHead } from '../components/SEOHead';
 import { LocationMap } from '../components/LocationMap';
 import { LiveMetricsSection } from '../components/LiveMetricsSection';
 import { PromotionsSection } from '../components/PromotionsSection';
 import { PortfolioCardsSkeleton, SkeletonImage } from '../components/Skeleton';
 import { SocialBrandIcon } from '../components/SocialBrandIcons';
+import { HeroThreeScene } from '../components/HeroThreeScene';
 import { EQUIPMENT_CATEGORIES } from '../data/catalog';
 import { AMA_TEC_INFO, DEFAULT_PORTFOLIO_ITEMS, DEFAULT_SITE_SETTINGS } from '../data/defaultContent';
 import { UNIFIED_SERVICE_CATEGORIES, resolveLegacyServiceRedirectUrl } from '../data/serviceCategories';
@@ -108,6 +102,18 @@ export function HomePage() {
     'Olá Ama Tec, gostaria de agendar uma assistência técnica.'
   )}`;
 
+  const resolvedHeroTitle =
+    settings.heroTitle &&
+    settings.heroTitle.trim() !==
+      'Assistência Técnica Profissional. Soluções que devolvem vida aos seus equipamentos.' &&
+    settings.heroTitle.trim() !== DEFAULT_SITE_SETTINGS.heroTitle
+      ? settings.heroTitle
+      : null;
+
+  const heroFallbackImage = isSafeImageUrl(settings.heroImageUrl)
+    ? settings.heroImageUrl
+    : DEFAULT_SITE_SETTINGS.heroImageUrl;
+
   return (
     <>
       <SEOHead
@@ -116,92 +122,96 @@ export function HomePage() {
         path="/"
       />
 
-      {/* Secção 1 — Hero principal */}
-      <section className="relative overflow-hidden bg-[#061830] text-white">
-        <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 pt-12 sm:pt-16 lg:pt-20 pb-16 lg:pb-24 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          <div className="lg:col-span-5 flex flex-col justify-center">
-            <p className="text-xs font-medium tracking-wide text-[#F2B84B] mb-3">
+      {/* Secção 1 — Full-screen Three.js Hero com Oversized Type */}
+      <section className="relative min-h-[100svh] w-full overflow-hidden bg-[#040E1D] text-white flex flex-col justify-between">
+        {/* Three.js Canvas Full-Bleed Layer (isolated ref mount, no backdrop-blur over WebGL) */}
+        <div className="absolute inset-0 z-0">
+          <HeroThreeScene fallbackImageUrl={heroFallbackImage} />
+        </div>
+
+        {/* Measured Contrast Scrims (keep center 3D subject crisp while guaranteeing AA legibility) */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 z-[1] pointer-events-none bg-gradient-to-b from-[#040E1D]/72 via-transparent to-[#040E1D]/92"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 z-[1] pointer-events-none bg-gradient-to-r from-[#040E1D]/78 via-[#040E1D]/28 to-transparent"
+        />
+
+        {/* Semantic DOM Overlay */}
+        <div className="relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-12 pt-28 sm:pt-32 lg:pt-36 pb-8 sm:pb-10 lg:pb-12 flex flex-col justify-between gap-10">
+          {/* Top-left oversized typographic statement */}
+          <div className="max-w-[1040px] pt-2 sm:pt-6">
+            <p className="text-xs sm:text-sm font-medium tracking-[0.02em] text-[#F2B84B] mb-4 sm:mb-5">
               {settings.heroBadge || DEFAULT_SITE_SETTINGS.heroBadge}
             </p>
-            <h1 className="text-[clamp(2rem,3.4vw,3.15rem)] font-bold leading-[1.09] tracking-tight text-white max-w-xl">
-              {settings.heroTitle &&
-              settings.heroTitle.trim() !==
-                'Assistência Técnica Profissional. Soluções que devolvem vida aos seus equipamentos.'
-                ? settings.heroTitle
-                : DEFAULT_SITE_SETTINGS.heroTitle}
-            </h1>
-            <p className="mt-5 text-base sm:text-lg text-slate-200 leading-relaxed max-w-lg">
-              {settings.heroSubtitle || DEFAULT_SITE_SETTINGS.heroSubtitle}
-            </p>
+            {resolvedHeroTitle ? (
+              <h1 className="font-display font-extrabold text-[clamp(2.35rem,6.3vw,5.75rem)] leading-[0.96] tracking-[-0.04em] text-white">
+                {resolvedHeroTitle}
+              </h1>
+            ) : (
+              <h1 className="font-display font-extrabold text-[clamp(2.35rem,6.3vw,5.75rem)] leading-[0.96] tracking-[-0.04em] text-white">
+                <span className="block">Assistência Técnica</span>
+                <span className="block text-[#F2B84B]">de Equipamentos Eletrónicos</span>
+              </h1>
+            )}
+          </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+          {/* Bottom anchor bar (keeps center 3D viewport unobstructed) */}
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 lg:gap-10 pt-6 border-t border-white/15">
+            <div className="max-w-lg space-y-2.5">
+              <p className="text-sm sm:text-base lg:text-lg text-slate-200 leading-relaxed">
+                {settings.heroSubtitle || DEFAULT_SITE_SETTINGS.heroSubtitle}
+              </p>
+              <p className="text-xs text-slate-300 tracking-wide">
+                Golf 2, Rua dos Príncipes, Luanda
+                <span aria-hidden="true" className="mx-2 text-slate-500">·</span>
+                Não cobramos deslocação
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 shrink-0">
               <Link
                 to="/agendamento"
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#F2B84B] text-[#0B1F3A] text-sm font-bold hover:bg-[#eab03e] transition-colors whitespace-nowrap"
               >
                 Solicitar assistência
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 shrink-0" />
               </Link>
               <a
                 href={whatsappHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => trackEvent('whatsapp_click', '/')}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#123E68] text-white text-sm font-semibold border border-white/15 hover:bg-[#184c7e] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#0E2847] text-white text-sm font-semibold border border-white/20 hover:bg-[#143963] transition-colors whitespace-nowrap"
               >
                 Falar com um técnico
               </a>
-            </div>
-            <div className="mt-5 space-y-2 text-xs text-slate-300">
-              <p>Não cobramos deslocação em Luanda · Orçamento antes da execução</p>
-              <Link
-                to="/servicos"
-                className="inline-block font-semibold text-white/95 hover:text-[#F2B84B] underline underline-offset-4 decoration-white/50 hover:decoration-[#F2B84B] transition-colors whitespace-nowrap"
+              <button
+                type="button"
+                onClick={() => {
+                  document.getElementById('metricas-inicio')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                aria-label="Descer para ver métricas e serviços"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-3 text-xs font-semibold text-slate-300 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
               >
-                Consultar os nossos serviços
-              </Link>
-            </div>
-          </div>
-
-          <div className="lg:col-span-7 [perspective:1200px] lg:pl-4">
-            <div className="group relative -mx-4 sm:mx-auto sm:w-full sm:max-w-[720px] lg:max-w-none aspect-[4/5] sm:aspect-[5/4] lg:aspect-auto lg:h-[640px] lg:-mr-6">
-              <div
-                aria-hidden="true"
-                className="hidden sm:block absolute inset-0 rounded-[28px] bg-[#0F335E] border border-white/10 shadow-2xl translate-x-3 translate-y-3 lg:translate-x-4 lg:translate-y-4 transition-transform duration-500 ease-out motion-reduce:transform-none lg:[transform:rotateY(-8deg)_rotateX(2deg)_rotateZ(-0.5deg)] lg:group-hover:[transform:rotateY(-3deg)_rotateX(1deg)_rotateZ(0deg)]"
-              />
-              <div className="relative w-full h-full rounded-[28px] overflow-hidden border border-white/15 bg-[#123E68] shadow-[0_28px_60px_-16px_rgba(0,0,0,0.65)] transition-transform duration-500 ease-out motion-reduce:transform-none lg:[transform:rotateY(-11deg)_rotateX(2.5deg)_rotateZ(-1.2deg)] lg:group-hover:[transform:rotateY(-4deg)_rotateX(1deg)_rotateZ(0deg)]">
-                <SkeletonImage
-                  src={
-                    isSafeImageUrl(settings.heroImageUrl)
-                      ? settings.heroImageUrl
-                      : DEFAULT_SITE_SETTINGS.heroImageUrl
-                  }
-                  fallbackSrc={DEFAULT_SITE_SETTINGS.heroImageUrl}
-                  fallbackTitle="Laboratório Técnico Ama Tec"
-                  alt="Laboratório técnico de diagnóstico e reparação electrónica da Ama Tec em Luanda"
-                  referrerPolicy="no-referrer"
-                  wrapperClassName="w-full h-full"
-                  className="w-full h-full object-cover object-[50%_30%]"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#061830]/85 via-[#061830]/10 to-transparent flex items-end p-5 sm:p-6 pointer-events-none">
-                  <div className="text-xs text-slate-200 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <span className="font-semibold text-white">Oficina & Atendimento ao Domicílio</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Golf 2, Rua dos Príncipes, Luanda</span>
-                  </div>
-                </div>
-              </div>
+                <span>Explorar</span>
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
         </div>
       </section>
 
       {/* Secção 1.5 — Estatísticas e métricas em tempo real */}
-      <LiveMetricsSection
-        portfolioCount={portfolioTotalCount}
-        whatsappHref={whatsappHref}
-        onWhatsappClick={() => trackEvent('whatsapp_click', '/')}
-      />
+      <div id="metricas-inicio" className="scroll-mt-20">
+        <LiveMetricsSection
+          portfolioCount={portfolioTotalCount}
+          whatsappHref={whatsappHref}
+          onWhatsappClick={() => trackEvent('whatsapp_click', '/')}
+        />
+      </div>
 
       {/* Secção 2 — Apresentação da empresa */}
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-16">
@@ -247,7 +257,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Secção 3 — Serviços unificados (11 categorias numa única área /servicos) */}
+      {/* Secção 3 — Serviços individuais (27 abas com link próprio em /servicos#<id>) */}
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 pb-16 space-y-12">
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -257,7 +267,7 @@ export function HomePage() {
                 Serviços de assistência técnica
               </h2>
               <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-                Todas as 11 áreas de reparação, manutenção e instalação organizadas numa única página de serviços.
+                Todos os {UNIFIED_SERVICE_CATEGORIES.length} serviços separados em abas individuais com link próprio.
               </p>
             </div>
             <Link

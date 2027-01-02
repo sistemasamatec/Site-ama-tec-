@@ -21,12 +21,17 @@ export function SEOHead({
   jsonLd = null,
 }: SEOHeadProps) {
   const location = useLocation();
-  const currentPath = path || location.pathname;
+  const rawPath = path || location.pathname;
+  // Canonical URLs must never include #hash fragments (search engines ignore them).
+  const canonicalPath = rawPath.split('#')[0].split('?')[0] || '/';
+  const sharePath = rawPath.split('?')[0] || '/';
   const serializedJsonLd = jsonLd ? JSON.stringify(jsonLd) : '';
 
   useEffect(() => {
     document.title = title;
-    const canonicalUrl = `https://amatec.ao${currentPath === '/' ? '' : currentPath}`;
+    const baseOrigin = 'https://amatec.ao';
+    const canonicalUrl = `${baseOrigin}${canonicalPath === '/' ? '' : canonicalPath}`;
+    const ogUrl = `${baseOrigin}${sharePath === '/' ? '' : sharePath}`;
 
     const setOrCreateMeta = (attrName: 'name' | 'property', key: string, content: string) => {
       let el = document.querySelector(`meta[${attrName}="${key}"]`);
@@ -41,14 +46,18 @@ export function SEOHead({
     setOrCreateMeta('name', 'description', description);
     setOrCreateMeta('property', 'og:title', title);
     setOrCreateMeta('property', 'og:description', description);
-    setOrCreateMeta('property', 'og:url', canonicalUrl);
+    setOrCreateMeta('property', 'og:url', ogUrl);
     setOrCreateMeta('property', 'og:type', ogType);
+    setOrCreateMeta('property', 'og:site_name', 'Ama Tec');
+    setOrCreateMeta('property', 'og:locale', 'pt_AO');
+    setOrCreateMeta('name', 'twitter:title', title);
+    setOrCreateMeta('name', 'twitter:description', description);
 
     if (ogImage) {
       const fullImg = ogImage.startsWith('https://')
         ? ogImage
         : ogImage.startsWith('/')
-          ? `https://amatec.ao${ogImage}`
+          ? `${baseOrigin}${ogImage}`
           : '';
       if (fullImg) {
         setOrCreateMeta('property', 'og:image', fullImg);
@@ -92,7 +101,7 @@ export function SEOHead({
       const activeScript = document.querySelector('script[data-seo-jsonld="dynamic"]');
       if (activeScript) activeScript.remove();
     };
-  }, [title, description, currentPath, ogImage, ogType, noindex, serializedJsonLd]);
+  }, [title, description, canonicalPath, sharePath, ogImage, ogType, noindex, serializedJsonLd]);
 
   return null;
 }

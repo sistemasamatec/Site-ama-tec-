@@ -369,7 +369,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'badge', 40) &&
         data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 400 &&
         (!('imageFit' in data) || data.imageFit in ['contain', 'cover']) &&
-        data.format in ['4:5', '1:1', '9:16', '16:9'] &&
+        data.format in ['4:5', '1:1', '9:16', '16:9', '16:10'] &&
         isValidOptionalString(data, 'serviceCategoryId', 80) &&
         isValidOptionalString(data, 'ctaLabel', 60) &&
         isValidOptionalString(data, 'ctaUrl', 300) &&

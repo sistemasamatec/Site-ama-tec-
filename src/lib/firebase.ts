@@ -9,8 +9,10 @@ import {
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import {
   getFirestore,
+  initializeFirestore,
   doc,
   getDocFromServer,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -31,7 +33,22 @@ if (typeof window !== 'undefined' && appCheckSiteKey) {
   }
 }
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 
 const googleProvider = new GoogleAuthProvider();
@@ -107,18 +124,37 @@ export function handleFirestoreError(
 let connectionTested = false;
 
 export async function testConnection(): Promise<void> {
-  if (connectionTested) return;
+  if (typeof window === 'undefined' || connectionTested) return;
   connectionTested = true;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+  const probe = async () => getDocFromServer(doc(db, 'test', 'connection'));
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await probe();
   } catch (error) {
-    if (
+    const isOfflineErr =
       error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      console.error('Verifique a configuração do Firebase.');
+      error.message.includes('the client is offline');
+    if (isOfflineErr) {
+      // Retry once after fallback transport negotiation before reporting
+      await new Promise((r) => window.setTimeout(r, 2500));
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      try {
+        await probe();
+      } catch (retryError) {
+        if (
+          retryError instanceof Error &&
+          retryError.message.includes('the client is offline')
+        ) {
+          console.warn(
+            'Não foi possível ligar ao Firestore neste momento (modo offline activo).'
+          );
+        }
+      }
     }
   }
 }
 
-void testConnection();
+if (typeof window !== 'undefined') {
+  void testConnection();
+}

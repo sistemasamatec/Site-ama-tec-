@@ -178,7 +178,7 @@ assert.ok(out.includes('rel="canonical"') && out.includes('og:image') && out.inc
 assert.ok(injectPageMeta(html, resolvePageMeta('/admin'), 'https://amatec.ao').includes('noindex'));
 
 // --- Promoções & Criador de Anúncios ---
-assert.equal(PROMOTION_FORMATS.length, 4, 'Devem existir 4 formatos de anúncio (4:5, 1:1, 9:16, 16:9)');
+assert.equal(PROMOTION_FORMATS.length, 5, 'Devem existir 5 formatos de anúncio (4:5, 1:1, 9:16, 16:9, 16:10)');
 const sampleCaption = buildSocialCaption({
   title: 'Reparação de Televisores',
   subtitle: 'Diagnóstico rigoroso em Luanda.',
